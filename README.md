@@ -1,5 +1,7 @@
 # ArtifactHog
 
+![ArtifactHog — Cross-platform DFIR](assets/artifacthog-banner.png)
+
 **Cross-platform DFIR · Live evidence acquisition for Incident Response**
 
 [![Windows CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml)
@@ -95,6 +97,8 @@ Hashes support integrity checks, not signatures or a complete chain of custody. 
 
 ```text
 ArtifactHog/
+├── assets/
+│   └── artifacthog-banner.png
 ├── windows/
 │   ├── ArtifactHog.ps1
 │   ├── README.md
