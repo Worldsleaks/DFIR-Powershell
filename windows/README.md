@@ -1,6 +1,6 @@
 # ArtifactHog for Windows
 
-**Version:** `2.0.0-rc.2` · PowerShell 5.1 / 7.x
+**Version:** `2.0.0-rc.3` · PowerShell 5.1 / 7.x
 
 ArtifactHog acquires selected Windows endpoint artifacts into a local, case-specific evidence directory. It records individual collection outcomes and seals the output with SHA-256 hashes, then creates and verifies a ZIP for authorized offline analysis.
 
@@ -89,6 +89,8 @@ The hashes are integrity checks, not digital signatures or proof of chain of cus
 | 0 | Run finished, with all collector outcomes recorded; check for skipped/unavailable/no-data artifacts |
 | 1 | Acquisition setup, manifest, archive or another fatal operation failed |
 | 2 | Run finished but one or more collectors failed; partial evidence retained |
+
+Evidence sealing rejects reparse points (including junctions and symlinks) in the acquisition directory and checks file size/last-write time around hashing. Use a protected, trusted destination; the live collector is not race-proof against a hostile concurrent writer. CSV/logs and process/service/task metadata may contain sensitive or formula-like content; read them in a safe analyst environment, not directly in a spreadsheet.
 
 ## Validation and known limitations
 

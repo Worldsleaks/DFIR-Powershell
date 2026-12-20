@@ -68,6 +68,26 @@ try {
     Assert-ArtifactHogTest $tamperRejected 'Changes after sealing must prevent archive publication.'
     Assert-ArtifactHogTest (-not (Test-Path -LiteralPath "$two.zip")) 'Unverified archive must not use the final filename.'
     Assert-ArtifactHogTest (Test-Path -LiteralPath (Join-Path $two 'fixture.txt')) 'Evidence must survive archive failure.'
+
+    # A junction must be rejected before traversal (no external or live data).
+    $outside = Join-Path $testRoot 'junction-target'
+    [void][IO.Directory]::CreateDirectory($outside)
+    $outsideFile = Join-Path $outside 'outside.txt'
+    Set-Content -LiteralPath $outsideFile -Value 'synthetic outside evidence root'
+    $junction = Join-Path $two 'outside-junction'
+    [void](New-Item -ItemType Junction -Path $junction -Target $outside -ErrorAction Stop)
+    try {
+        $junctionRejected = $false
+        try { Get-ArtifactHogManifest -Root $two | Out-Null } catch { $junctionRejected = $_.Exception.Message -match 'nonregular evidence entry' }
+        Assert-ArtifactHogTest $junctionRejected 'Junctions within evidence must be refused without traversal.'
+        $rootRejected = $false
+        try { Get-ArtifactHogManifest -Root $junction | Out-Null } catch { $rootRejected = $_.Exception.Message -match 'reparse point' }
+        Assert-ArtifactHogTest $rootRejected 'Junction evidence root must be refused.'
+    } finally {
+        # Delete only the test-owned junction, never its target.
+        [IO.Directory]::Delete($junction)
+    }
+    Assert-ArtifactHogTest (Test-Path -LiteralPath $outsideFile -PathType Leaf) 'Junction target must remain untouched.'
     Write-Host 'All ArtifactHog synthetic checks passed.'
 } finally {
     # Only the test-owned GUID directory is deleted.
