@@ -35,6 +35,7 @@ root = dirs[0]
 assert root.stat().st_mode & 0o777 == 0o700
 meta = json.loads((root / "acquisition.json").read_text())
 assert meta["Platform"] == "Linux"
+assert meta["EvidenceSchemaVersion"] == "1.0.0"
 assert meta["CaseId"] == "CI-SYNTHETIC"
 assert meta["EffectiveUID"] == 65534
 assert meta["Options"]["SkipLogs"] and not meta["Options"]["IncludeCommandLines"]

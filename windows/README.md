@@ -1,6 +1,6 @@
 # ArtifactHog for Windows
 
-**Version:** `2.0.0-rc.1` · PowerShell 5.1 / 7.x
+**Version:** `2.0.0-rc.2` · PowerShell 5.1 / 7.x
 
 ArtifactHog acquires selected Windows endpoint artifacts into a local, case-specific evidence directory. It records individual collection outcomes and seals the output with SHA-256 hashes, then creates and verifies a ZIP for authorized offline analysis.
 
