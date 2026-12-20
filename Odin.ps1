@@ -371,11 +371,14 @@ function Invoke-OdinCollection {
     # Opt-in and current-account only. History files may be locked or inconsistent
     # while browsers are running; errors are visible rather than silently ignored.
     $browserSkip = if ($BrowserHistory) { '' } else { 'User-artifact acquisition not enabled' }
-    $historyFiles = [ordered]@{
-        'Chrome' = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data\Default\History' }
-        'Edge' = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default\History' }
-        'Brave' = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data\Default\History' }
-        'Opera' = if ($env:APPDATA) { Join-Path $env:APPDATA 'Opera Software\Opera Stable\History' }
+    $historyFiles = [ordered]@{ Chrome = $null; Edge = $null; Brave = $null; Opera = $null }
+    if ($env:LOCALAPPDATA) {
+        $historyFiles.Chrome = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data\Default\History'
+        $historyFiles.Edge = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default\History'
+        $historyFiles.Brave = Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data\Default\History'
+    }
+    if ($env:APPDATA) {
+        $historyFiles.Opera = Join-Path $env:APPDATA 'Opera Software\Opera Stable\History'
     }
     foreach ($browser in $historyFiles.Keys) {
         $source = $historyFiles[$browser]
@@ -410,6 +413,8 @@ function Invoke-OdinCollection {
 
     $results | Export-Csv -LiteralPath (Join-Path $root 'acquisition-status.csv') -NoTypeInformation -Encoding UTF8
     $failures = @($results | Where-Object Status -eq 'Failed').Count
+    $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
+    $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
         Version = '2.0.0-rc.1'
         CaseId = $Identifier
@@ -418,12 +423,12 @@ function Invoke-OdinCollection {
         AcquisitionAccountSid = $identity.User.Value
         Elevated = $isAdmin
         PowerShellVersion = $PSVersionTable.PSVersion.ToString()
-        ProcessArchitecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
+        ProcessArchitecture = $architecture
         TimeZone = [TimeZoneInfo]::Local.Id
         StartedUtc = $start
         CollectionEndedUtc = Get-OdinUtc
         ScriptSHA256 = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
-        Status = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
+        Status = $runStatus
         Outcomes = @($results | Group-Object Status | Select-Object Name, Count)
         BrowserHistoryEnabled = [bool]$BrowserHistory
         EventLogsDisabled = [bool]$NoEventLogs
