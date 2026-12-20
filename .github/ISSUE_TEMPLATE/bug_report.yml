@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a reproducible collector, verifier or packaging problem using synthetic data.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: Do not include production evidence, customer data, credentials, tokens, hostnames or confidential incident details. Report security vulnerabilities privately using SECURITY.md.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Windows collector
+        - Linux collector
+        - Verify
+        - Release or CI
+        - Evidence contract
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Test OS, version and architecture (sanitized)
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal synthetic reproduction
+      description: Explain steps, expected behavior and actual behavior. Never attach real evidence.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized diagnostics and known limitations

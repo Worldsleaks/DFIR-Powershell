@@ -1,0 +1,25 @@
+name: Feature request
+description: Propose a focused DFIR, compatibility or usability improvement.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: Do not submit customer evidence, production identifiers, credentials or sensitive incident details.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and intended authorized use
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Proposed change and alternatives
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Expected validation and privacy/resource implications
+    validations:
+      required: true
