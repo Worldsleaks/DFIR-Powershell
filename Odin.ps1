@@ -1,677 +1,462 @@
-##########################################################################################
-#                                   ODIN - A DFIR ENDGAME                                #
-#   Coded by Worldsleaks                                                                 #
-#   Version: 1.0                                                                         #
-#   Description: Extracts forensics artifacts in csv format in Windows endpoints         #
-##########################################################################################
-
-# Clear possible previous failed attempts of ODIN execution
-function Invoke-Clear {
-    $CurrentPath = $pwd
-    $ExecutionTime = $(get-date -f yyyy-MM-dd)
-    $WorkingFolder = "$CurrentPath\DFIR-$env:computername-$ExecutionTime"
-    if (Test-Path $WorkingFolder) {
-        Remove-Item -Path $WorkingFolder -Force -Recurse
-    }
-}
-
-Invoke-Clear
+#Requires -Version 5.1
 <#
-$Version = '1.0'
-$ASCIIBanner = @"                                                                                                                                                              
-                   -                                            ####             ####               
-                 #####                                          ####             ###                
-                ########                                         ###             ###                
-              ####    ###          ##                    #       ###             ###                
-            ####        ###        ####+               ###       ###             ###                
-          ####            ###      #######          ######       ###       ###   +##                
-         ####             ####     #########      ####  ##       ###      -##### ###                
-           ####         -###       ###   ##### ####+    ##       ###          ######                
-             ####      ###         ###      #####       ##       ###            #####               
-               ####+ ###           ###     ########     ##       ###             ######             
-                 ######            ###   ###    .####   ##       ###             #########          
-                 ######            #######         #######       ###             ###   ###.         
-               #### #####          ####-              ####       ###             ###                
-             ####-    #####        ##                   ##      +###             ###                
-           #####        #####                                   ####             ###.               
-          ####            ####                                  ####             ####               
-                                                                ####             ####  `n
-"@
-Write-Host $ASCIIBanner -ForegroundColor Cyan
-Write-Host "Version: $Version" -ForegroundColor Cyan
-Write-Host "Coded by Alberto Aparicio (alberto.aparicio@masorange.es)" -ForegroundColor Cyan
-Write-Host "+O Incident Response Team - Tech Ops" -ForegroundColor Cyan
-Write-Host "===================================================================================================`n" -ForegroundColor Green
+.SYNOPSIS
+    ODIN - Windows DFIR triage collector (2.0.0-rc.1).
+.DESCRIPTION
+    Collects live endpoint artifacts locally, records acquisition outcomes, and
+    creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
+    Use only on endpoints for which you have explicit acquisition authorization.
+.PARAMETER OutputPath
+    Local or approved evidence directory. Each run creates a unique child folder.
+.PARAMETER CaseId
+    Optional case identifier, stored in acquisition metadata (not in paths).
+.PARAMETER SkipArchive
+    Leave only the evidence directory and manifest; do not create a ZIP.
+.PARAMETER SkipEventLogs
+    Skip potentially large EVTX exports.
+.PARAMETER IncludeBrowserHistory
+    Include current-account browser history snapshots (may contain personal data).
+    No credentials, cookies, session data, keys, or browser caches are collected.
+.EXAMPLE
+    .\Odin.ps1 -OutputPath E:\Evidence -CaseId IR-1234
 #>
+[CmdletBinding()]
+param(
+    [ValidateNotNullOrEmpty()][string]$OutputPath = (Get-Location).Path,
+    [ValidateLength(0, 256)][string]$CaseId = '',
+    [switch]$SkipArchive,
+    [switch]$SkipEventLogs,
+    [switch]$IncludeBrowserHistory
+)
 
-function Invoke-InfoDot {
-    Write-Host "[INFO]" -ForegroundColor Cyan -NoNewline
+function Get-OdinUtc {
+    [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
 }
 
-function Invoke-WarningDot {
-    Write-Host "[WARN]" -ForegroundColor Yellow -NoNewline
+function Write-OdinLog {
+    param([string]$Root, [string]$Message)
+    Add-Content -LiteralPath (Join-Path $Root 'Odin.log') -Value ('{0} {1}' -f (Get-OdinUtc), $Message) -Encoding UTF8 -ErrorAction Stop
 }
 
-function Invoke-CheckExecution {
-    param (
-        [string]$result,
-        [string]$artifact,
-        [string]$tab,
-        [string]$file
+function New-OdinRunDirectory {
+    param([string]$ParentPath, [string]$ComputerName)
+    $parent = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ParentPath)
+    [void][IO.Directory]::CreateDirectory($parent)
+    $safeName = $ComputerName -replace '[^a-zA-Z0-9._-]', '_'
+    if ([string]::IsNullOrWhiteSpace($safeName)) { $safeName = 'unknown' }
+    $name = 'DFIR-{0}-{1}-{2}' -f $safeName, [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'), [Guid]::NewGuid().ToString('N')
+    $root = Join-Path $parent $name
+    if (Test-Path -LiteralPath $root) { throw "Run directory already exists: $root" }
+    [void](New-Item -ItemType Directory -Path $root -ErrorAction Stop)
+    return $root
+}
+
+function Save-OdinCsv {
+    param([string]$Destination, [scriptblock]$Query)
+    $rows = @(& $Query)
+    if ($rows.Count -gt 0) {
+        $rows | Export-Csv -LiteralPath $Destination -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
+    }
+}
+
+function Save-OdinJson {
+    param([string]$Destination, [object]$Data)
+    ConvertTo-Json -InputObject $Data -Depth 10 | Set-Content -LiteralPath $Destination -Encoding UTF8 -ErrorAction Stop
+}
+
+function Invoke-OdinArtifact {
+    param(
+        [string]$Root,
+        [string]$RelativePath,
+        [scriptblock]$Action,
+        [string[]]$RequiresCommand = @(),
+        [string]$SkipReason = '',
+        [string]$Source = ''
     )
-    if ($tab -eq "yes") {
-        # Activated tab
-        if ($result -eq $false) {
-            Write-Host "    - [FAIL]" -ForegroundColor Red -NoNewline
-            Remove-Item -Path $file -Force 
-            Add-Log -message " [FAIL] $(Get-CurrentTime) - $artifact couldn't be copied!!" -path $path
+    $started = Get-OdinUtc
+    $destination = Join-Path $Root $RelativePath
+    $status = 'Failed'
+    $detail = ''
+    $size = $null
+    $ErrorActionPreference = 'Stop'
+    try {
+        $missing = @($RequiresCommand | Where-Object { -not (Get-Command -Name $_ -ErrorAction SilentlyContinue) })
+        if ($SkipReason) {
+            $status = 'Skipped'
+            $detail = $SkipReason
+        } elseif ($missing.Count -gt 0) {
+            $status = 'Unavailable'
+            $detail = 'Command not available: ' + ($missing -join ', ')
         } else {
-            Write-Host "    - [ OK ]" -ForegroundColor Green -NoNewline
-            Add-Log -message "[ OK ] $(Get-CurrentTime) - $artifact copied" -path $path
-        }
-    } else {
-        # Non activated tab
-        if ($result -eq $false) {
-            Write-Host "[FAIL]" -ForegroundColor Red -NoNewline
-            Remove-Item -Path $file -Force 
-            Add-Log -message "[FAIL] $(Get-CurrentTime) - $artifact couldn't be copied!!" -path $path
-        } else {
-            Write-Host "[ OK ]" -ForegroundColor Green -NoNewline
-            Add-Log -message "[ OK ] $(Get-CurrentTime) - $artifact copied" -path $path
-        }
-    }
-}
-
-function Invoke-CheckExecutionAfterCompressing {
-    param (
-        [string]$result,
-        [string]$folderpath
-    )
-    if ($result -eq $false) {
-        Write-Host "[FAIL]" -ForegroundColor Red -NoNewline
-        Write-Host " Evidences failed to compressed"
-    } else {
-        Write-Host "    - [ OK ]" -ForegroundColor Green -NoNewline
-        Write-Host " Evidences compressed in: $folderPath.zip"
-    }
-}
-
-# Add info to log file
-function Add-Log {
-    param (
-        [string]$message,
-        [string]$path
-    )
-    Add-Content -Path "$path\Odin.log" -Value "$message" #-ErrorAction SilentlyContinue
-}
-
-# Zip evidences and delete working directory
-function ConvertTo-Zip {
-    param (
-        [string]$folderPath
-    )
-    Write-Host "`n" -NoNewline
-    Write-Host "$(Invoke-InfoDot) Compressing evidences..."
-    # Zip evidences stored in output directory
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Started to compress evidences in: $folderPath.zip" -path "$folderPath"
-    Compress-Archive -Force -LiteralPath $folderPath -DestinationPath "$folderPath.zip" ; Invoke-CheckExecutionAfterCompressing -result $? -folderpath $folderPath
-    
-    # Remove the output directory once the evidences are compressed
-    Remove-Item -LiteralPath $folderPath -Force -Recurse
-    if ($? -eq $true) {
-        Write-Host "`n" -NoNewline
-        Write-Host "$(Invoke-InfoDot) Output directory deleted"
-        Write-Host "$(Invoke-InfoDot) Exiting..."
-    } else {
-        Write-Host "$(Invoke-InfoDot) Failed to delete the output directory!"
-    }
-}
-
-# Get Current time for logging
-function Get-CurrentTime {
-    Get-Date -Format "yyyy-MM-dd HH:mm:ss K"
-}
-
-# Extracts information about the status and configuration of the endpoint
-function Get-System {
-    param (
-        [string]$path
-    )
-    # Creates System information directory
-    New-Item -Path "$path" -Name "System Information" -ItemType Directory -Force | Out-Null
-    Add-Log -message "[INFO] $(Get-CurrentTime) - System Information directory created: $path\System Information" -path $path
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Starting to extract system artifacts from the endpoint..." -path $path
-    
-    Write-Host "`n" -NoNewline
-    Write-Host "$(Invoke-InfoDot) Starting to extract the characteristics of the environment..."
-
-    # Computer Info
-    Get-ComputerInfo >> "$path\System Information\ComputerInfo.txt" ; Invoke-CheckExecution -result $? -artifact "Computer information" -tab yes -file "$path\System Information\ComputerInfo.txt"
-    Write-Host " Computer Information"
-    
-    # NetIPConfiguration
-    Get-NetIPConfiguration >> "$path\System Information\NetIPConfiguration.txt" ; Invoke-CheckExecution -result $? -artifact "Network configuration" -tab yes -file "$path\System Information\NetIPConfiguration.txt"
-    Write-Host " Network Configuration"
-
-    # Active connections
-    Get-NetTCPConnection >> "$path\System Information\Active Connections.txt" ; Invoke-CheckExecution -result $? -artifact "Active connections" -tab yes -file "$path\System Information\Active Connections.txt"
-    Write-Host " Active network connections"  
-    
-    # Firewall Rules
-    Get-NetFirewallRule -ErrorAction SilentlyContinue >> "$path\System Information\Firewall Rules.txt" ; Invoke-CheckExecution -result $? -artifact "Firewall rules" -tab yes -file "$path\System Information\Firewall Rules.txt"
-    Write-Host " Firewall rules"  
-    
-    # IP Address
-    Get-NetIPAddress >> "$path\System Information\IPAddresses.txt" ; Invoke-CheckExecution -result $? -artifact "Firewall rules" -tab yes -file "$path\System Information\IPAddresses.txt"
-    Write-Host " Network Information"  
-    
-    # DNS Cache
-    Get-DnsClientCache | Format-List >> "$path\System Information\DNS Cache.txt" ; Invoke-CheckExecution -result $? -artifact "DNS cache" -tab yes -file "$path\System Information\DNS Cache.txt"
-    Write-Host " DNS cache" 
-
-    # Running processes  
-    Get-Process >> "$path\System Information\Running Processes.txt" ; Invoke-CheckExecution -result $? -artifact "Running processes" -tab yes -file "$path\System Information\Running Processes.txt"
-    Write-Host " Running processes" 
-    
-    # Running Services
-    Get-Service | Select-Object Name, DisplayName, Status | Format-Table -AutoSize >> "$path\System Information\Running Services.txt" ; Invoke-CheckExecution -result $? -artifact "Running services" -tab yes -file "$path\System Information\Running Services.txt"
-    Write-Host " Running services"  
-
-    # Process CommandLine
-    Get-WmiObject Win32_Process | Select-Object Name,  ProcessId, CommandLine, Path | Format-List >> "$path\System Information\Processes CommandLines.txt" ; Invoke-CheckExecution -result $? -artifact "Processes commandlines" -tab yes -file "$path\System Information\Processes CommandLines.txt"
-    Write-Host " Process command lines"  
-
-    # Network Shares
-    Get-ChildItem -file HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2\ >> "$path\System Information\Network Shares.txt" ; Invoke-CheckExecution -result $? -artifact "Network shares" -tab yes -file "$path\System Information\Network Shares.txt"
-    Write-Host " Network shares"  
-
-    # SMB Shares
-    Get-SmbShare >> "$path\System Information\SMB Shares.txt" ; Invoke-CheckExecution -result $? -artifact "SMB shares" -tab yes -file "$path\System Information\SMB Shares.txt"
-    Write-Host " SMB shares"   
-
-    # Recently installed software
-    Get-WinEvent -ProviderName msiinstaller | Where-Object id -eq 1033 | Select-Object timecreated,message | Format-List * >> "$path\System Information\Recently Installed Software.txt" ; Invoke-CheckExecution -result $? -artifact "Recently installed software" -tab yes -file "$path\System Information\Recently Installed Software.txt"
-    Write-Host " Recently installed software" 
-
-    # Installed Programs
-    Get-WmiObject -Class Win32_Product | Select-Object Name, Version, Vendor | Format-Table -AutoSize >> "$path\System Information\Installed Programs.txt" ; Invoke-CheckExecution -result $? -artifact "Installed programs" -tab yes -file "$path\System Information\Installed Programs.txt"
-    Write-Host " Installed programs"   
-
-    # Schedule Tasks
-    Get-ScheduledTask | Select-Object Actions, Author, TaskName, TaskPath, URI, Triggers >> "$path\System Information\Scheduled Tasks.txt" ; Invoke-CheckExecution -result $? -artifact "Scheduled tasks" -tab yes -file "$path\System Information\Scheduled Tasks.txt"
-    Write-Host " Scheduled tasks"  
-
-    # Local users
-    Get-LocalUser | Format-Table >> "$path\System Information\Local Users.txt" ; Invoke-CheckExecution -result $? -artifact "Active users" -tab yes -file "$path\System Information\Local Users.txt"
-    Write-Host " Local users"  
-
-    # Administrator users
-    $language = (Get-WinSystemLocale).Name; $adminGroupName = if ($language -match 'es-') { "Administradores" } else { "Administrators" }; $adminGroupMembers = Get-LocalGroupMember -Group $adminGroupName | Select-Object Name, ObjectClass; $outputPath = "$path\System Information\Administrator_Users.txt"; $adminGroupMembers | Out-File -FilePath $outputPath ; Invoke-CheckExecution -result $? -artifact "Administrator users" -tab yes -file "$path\System Information\Administrator_Users.txt"
-    Write-Host " Administrator users" 
-
-    # RDP Sessions
-    qwinsta /server:localhost >> "$path\System Information\Open Sessions.txt" ; Invoke-CheckExecution -result $? -artifact "Open sessions" -tab yes -file "$path\System Information\Open Sessions.txt"
-    Write-Host " Open Sessions"  
-}
-
-# Get Event Viewer Log
-function Get-EventViewerFiles {
-    param (
-        [string]$path
-    )
-    Write-Host "`n" -NoNewline
-    Write-Host "$(Invoke-InfoDot) Collecting important Event Viewer Files..."
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Collecting important Event Viewer Files..." -path $path
-    New-Item -Path $path -Name "Event Viewer" -ItemType Directory -Force | Out-Null
-    $EventViewer = "$path\Event Viewer"
-    $evtxPath = "C:\Windows\System32\winevt\Logs"
-    $channels = @(
-        "Application",
-        "Security",
-        "System",
-        "Microsoft-Windows-Sysmon%4Operational",
-        "Microsoft-Windows-TaskScheduler%4Operational",
-        "Microsoft-Windows-PowerShell%4Operational"
-    )
-
-    Get-ChildItem "$evtxPath\*.evtx" | Where-Object {$_.BaseName -in $channels} | ForEach-Object {
-        $artifactName = $_.Name
-        $sourcePath = $_.FullName
-        $destinationPath = "$EventViewer\$artifactName"
-        Copy-Item -Path $sourcePath -Destination $destinationPath
-        Invoke-CheckExecution -result $? -artifact $artifactName -tab yes -file "$path\Event Viewer\$($artifactName).evtx"
-        Write-Host " $($artifactName)"
-    }
-} 
-
-# Powershell history from all users
-function Get-AllPowershellHistory {
-    param (
-        [string]$path
-    )
-    Write-Host "`n" -NoNewline
-    Write-Host "$(Invoke-InfoDot) Collecting all powershell histories from all users..."
-    $PowershellConsoleHistory = "$path\All PowerShell History"
-    # Specify the directory where user profiles are stored
-    $usersDirectory = "C:\Users"
-    # Get a list of all user directories in C:\Users
-    $userDirectories = Get-ChildItem -Path $usersDirectory -Directory
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Started to extract all users powershell history..." -path $path
-    foreach ($userDir in $userDirectories) {
-        $historyFilePath = Join-Path -Path $userDir.FullName -ChildPath "AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt"
-        if (Test-Path -Path $historyFilePath -PathType Leaf) {
-            $outputDirectory = "$PowershellConsoleHistory\$userDir" ; Invoke-CheckExecution -result $? -artifact "$($userDir) powershell history" -tab yes -path $path
-            Write-Host " Powershell history from '$($userDir.Name)'"
-            mkdir -Force $outputDirectory | Out-Null
-            Copy-Item -Path $historyFilePath -Destination $outputDirectory -Force
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
+            if (Test-Path -LiteralPath $destination) { throw "Refusing to overwrite: $destination" }
+            & $Action $destination | Out-Null
+            if (Test-Path -LiteralPath $destination -PathType Leaf) {
+                $size = (Get-Item -LiteralPath $destination -Force).Length
+                $status = 'Collected'
+            } else {
+                $status = 'NoData'
             }
         }
-}  
+    } catch {
+        $detail = $_.Exception.Message
+        # A partial output, if present, is retained and included in the manifest.
+        if (Test-Path -LiteralPath $destination -PathType Leaf) {
+            $size = (Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue).Length
+        }
+    }
+    $ended = Get-OdinUtc
+    Write-OdinLog -Root $Root -Message ('[{0}] {1} {2}' -f $status, $RelativePath, ($detail -replace '[\r\n]+', ' '))
+    Write-Host ('[{0}] {1}' -f $status, $RelativePath)
+    [pscustomobject][ordered]@{
+        Artifact = $RelativePath.Replace('\', '/')
+        Source = $Source
+        Status = $status
+        StartedUtc = $started
+        EndedUtc = $ended
+        Bytes = $size
+        Detail = $detail
+    }
+}
 
-# Get all files from all the users outlook cache
-function Get-OutlookCache {
-    param (
-        [string]$path
+function Get-OdinInstalledSoftware {
+    # Query uninstall registry entries rather than the MSI provider; no repair calls.
+    $roots = @(
+        'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+        'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
     )
-    $rootDestPath = "$path\Outlook Cache"
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        foreach ($key in Get-ChildItem -LiteralPath $root -ErrorAction Stop) {
+            $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction Stop
+            if ($item.DisplayName) {
+                [pscustomobject][ordered]@{
+                    Name = $item.DisplayName
+                    Version = $item.DisplayVersion
+                    Publisher = $item.Publisher
+                    InstallDate = $item.InstallDate
+                    RegistryKey = $key.Name
+                }
+            }
+        }
+    }
+}
 
-    Write-Host "`n" -NoNewline
-    Write-Host "$(Invoke-InfoDot) Starting to extract Outlook Cache..."
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Starting to extract Outlook Cache..." -path $path
+function Get-OdinManifest {
+    param([string]$Root)
+    $prefix = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@('\', '/')) + [IO.Path]::DirectorySeparatorChar
+    foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop | Sort-Object FullName) {
+        $relative = $file.FullName.Substring($prefix.Length).Replace('\', '/')
+        if ($relative -eq 'manifest.sha256.csv') { continue }
+        [pscustomobject][ordered]@{
+            Path = $relative
+            Bytes = $file.Length
+            SHA256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash
+        }
+    }
+}
 
-    # User profiles
-    $userProfiles = Get-ChildItem -Path "C:\Users" | Where-Object { $_.PSIsContainer -and $_.Name -notin @('Public', 'Default', 'Default User', 'All Users') }
-
-    foreach ($profile in $userProfiles) {
-        $cachePath = "C:\Users\$($profile.Name)\AppData\Local\Microsoft\Windows\INetCache\Content.MSO"
-        
-        if (Test-Path -Path $cachePath) {
-            $destPath = "$rootDestPath\$($profile.Name)"
-            
+function Test-OdinArchive {
+    param([string]$Root, [string]$Archive)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+    $expected = @{}
+    foreach ($row in Get-OdinManifest -Root $Root) {
+        $expected[$row.Path] = $row
+    }
+    $manifestPath = Join-Path $Root 'manifest.sha256.csv'
+    $manifestItem = Get-Item -LiteralPath $manifestPath -ErrorAction Stop
+    # Compare against the sealed manifest, not just against a new live snapshot.
+    $sealed = @(Import-Csv -LiteralPath $manifestPath -ErrorAction Stop)
+    if ($sealed.Count -ne $expected.Count) { throw 'Evidence file count changed after manifest creation.' }
+    $sealedPaths = @{}
+    foreach ($row in $sealed) {
+        if ($sealedPaths.ContainsKey($row.Path) -or -not $expected.ContainsKey($row.Path) -or
+            $expected[$row.Path].SHA256 -ne $row.SHA256 -or $expected[$row.Path].Bytes -ne [long]$row.Bytes) {
+            throw "Evidence differs from sealed manifest: $($row.Path)"
+        }
+        $sealedPaths[$row.Path] = $true
+    }
+    $expected['manifest.sha256.csv'] = [pscustomobject]@{
+        SHA256 = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256 -ErrorAction Stop).Hash
+        Bytes = $manifestItem.Length
+    }
+    $zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+    $seen = @{}
+    try {
+        foreach ($entry in $zip.Entries) {
+            if ($entry.FullName.EndsWith('/') -or $entry.FullName.EndsWith('\')) { continue }
+            $name = $entry.FullName.Replace('\', '/')
+            if (-not $expected.ContainsKey($name) -or $seen.ContainsKey($name)) {
+                throw "Unexpected or duplicate archive entry: $name"
+            }
+            $stream = $entry.Open()
+            $sha = [Security.Cryptography.SHA256]::Create()
             try {
-                New-Item -ItemType Directory -Force -Path $destPath | Out-Null
-                Copy-Item -Path "$cachePath\*" -Destination $destPath -Recurse -Force
-                Write-Host "    - [ OK ]" -NoNewline -ForegroundColor Green
-                Write-Host " Outlook cache from '$($profile.Name)'"
-            } catch {
-                Write-Host "    - [FAIL]" -NoNewline -ForegroundColor Red
-                Write-Host " Outlook cache from '$($profile.Name)'"
+                $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
+            } finally {
+                $sha.Dispose()
+                $stream.Dispose()
             }
-        } else {
-            Write-Host "    - [FAIL]" -NoNewline -ForegroundColor Red
-            Write-Host " Outlook cache from '$($profile.Name)'"
+            if ($entry.Length -ne [long]$expected[$name].Bytes -or $hash -ne $expected[$name].SHA256) {
+                throw "Archive entry verification failed: $name"
+            }
+            $seen[$name] = $true
         }
+        if ($seen.Count -ne $expected.Count) { throw 'Archive is missing evidence files.' }
+    } finally {
+        $zip.Dispose()
     }
+    return $true
 }
 
-# Get a listing of the temp files from each user in the system
-function Get-TempFiles {
-    param (
-        [string]$path
+function New-OdinArchive {
+    param([string]$Root)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+    $archive = "$Root.zip"
+    $partial = "$archive.partial"
+    $sidecar = "$archive.sha256"
+    foreach ($path in @($archive, $partial, $sidecar)) {
+        if (Test-Path -LiteralPath $path) { throw "Refusing to overwrite: $path" }
+    }
+    # The source folder is never removed, even on success.
+    [IO.Compression.ZipFile]::CreateFromDirectory($Root, $partial, [IO.Compression.CompressionLevel]::Optimal, $false)
+    if (-not (Test-OdinArchive -Root $Root -Archive $partial)) { throw 'Archive verification failed.' }
+    $hash = (Get-FileHash -LiteralPath $partial -Algorithm SHA256 -ErrorAction Stop).Hash
+    [IO.File]::Move($partial, $archive)
+    # CreateNew refuses to replace an existing sidecar.
+    $stream = [IO.File]::Open($sidecar, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    try {
+        $bytes = [Text.Encoding]::ASCII.GetBytes(('{0}  {1}' -f $hash, [IO.Path]::GetFileName($archive)) + [Environment]::NewLine)
+        $stream.Write($bytes, 0, $bytes.Length)
+    } finally {
+        $stream.Dispose()
+    }
+    return $archive
+}
+
+function Invoke-OdinCollection {
+    param(
+        [string]$ParentPath,
+        [string]$Identifier,
+        [switch]$NoArchive,
+        [switch]$NoEventLogs,
+        [switch]$BrowserHistory
     )
-    Write-Host "`n" -NoNewline
-    Write-Host "$(Invoke-InfoDot) Starting to extract Temp Files..."
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Starting to extract Temp Files..." -path $path
+    $ErrorActionPreference = 'Stop'
+    if ($env:OS -ne 'Windows_NT') { throw 'ODIN requires Windows.' }
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $root = New-OdinRunDirectory -ParentPath $ParentPath -ComputerName $env:COMPUTERNAME
+    $start = Get-OdinUtc
+    Write-Host "ODIN evidence directory: $root"
+    Write-OdinLog -Root $root -Message ('[INFO] Started; elevated={0}' -f $isAdmin)
+    $results = [Collections.Generic.List[object]]::new()
 
-    New-Item -ItemType Directory -Force -Path $path -Name "Temp Files" | Out-Null
-
-    $userProfiles = Get-ChildItem -Path "C:\Users" -Directory | Where-Object { $_.Name -notin @('Public', 'Default', 'Default User', 'All Users') }
-
-    foreach ($profile in $userProfiles) {
-        $tempPath = "C:\Users\$($profile.Name)\AppData\Local\Temp"
-
-        if (Test-Path -Path $tempPath) {
+    # Start with volatile system/network state. Each collector is isolated.
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Processes.csv' -Source 'Win32_Process' -RequiresCommand Get-CimInstance -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-CimInstance Win32_Process | Select-Object Name, ProcessId, ParentProcessId, CreationDate, ExecutablePath, CommandLine }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Active Connections.csv' -Source 'Get-NetTCPConnection' -RequiresCommand Get-NetTCPConnection -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-NetTCPConnection | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess, CreationTime }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\DNS Cache.csv' -Source 'Get-DnsClientCache' -RequiresCommand Get-DnsClientCache -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-DnsClientCache | Select-Object Entry, Name, Type, Status, Section, TimeToLive, DataLength, Data }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\ComputerInfo.txt' -Source 'Get-ComputerInfo' -RequiresCommand Get-ComputerInfo -Action {
+        param($dest)
+        Get-ComputerInfo | Format-List * | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\IPAddresses.csv' -Source 'Get-NetIPAddress' -RequiresCommand Get-NetIPAddress -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-NetIPAddress | Select-Object InterfaceAlias, InterfaceIndex, AddressFamily, IPAddress, PrefixLength, AddressState, PrefixOrigin, SuffixOrigin }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Network Configuration.txt' -Source 'Get-NetIPConfiguration' -RequiresCommand Get-NetIPConfiguration -Action {
+        param($dest)
+        Get-NetIPConfiguration -Detailed | Format-List * | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Firewall Rules.csv' -Source 'Get-NetFirewallRule' -RequiresCommand Get-NetFirewallRule -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-NetFirewallRule | Select-Object Name, DisplayName, Enabled, Profile, Direction, Action, PolicyStoreSource, PolicyStoreSourceType }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Services.csv' -Source 'Win32_Service' -RequiresCommand Get-CimInstance -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-CimInstance Win32_Service | Select-Object Name, DisplayName, State, StartMode, ProcessId, PathName, StartName }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Network Shares.csv' -Source 'HKCU Explorer MountPoints2' -Action {
+        param($dest)
+        $mounts = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2'
+        if (Test-Path -LiteralPath $mounts) {
+            Save-OdinCsv $dest { Get-ChildItem -LiteralPath $mounts | Select-Object Name, PSChildName }
+        }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\SMB Shares.csv' -Source 'Get-SmbShare' -RequiresCommand Get-SmbShare -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-SmbShare | Select-Object Name, Path, Description, ScopeName, ShareState, Special }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Installed Programs.csv' -Source 'Uninstall registry' -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-OdinInstalledSoftware }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Recently Installed Software.csv' -Source 'Application / MsiInstaller 1033 (last 30 days)' -RequiresCommand Get-WinEvent -Action {
+        param($dest)
+        Save-OdinCsv $dest {
             try {
-                Get-ChildItem -Path $tempPath -Recurse | Out-File "$path\Temp Files\$($profile.Name).txt"
-                Write-Host "    - [ OK ]" -NoNewline -ForegroundColor Green
-                Write-Host " Temp files from '$($profile.Name)'"
+                Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName='MsiInstaller'; Id=1033; StartTime=(Get-Date).AddDays(-30) } -ErrorAction Stop |
+                    Select-Object @{Name='TimeCreatedUtc'; Expression={$_.TimeCreated.ToUniversalTime().ToString('o')}}, Id, RecordId, ProviderName, Message
             } catch {
-                Write-Host "    - [FAIL]" -NoNewline -ForegroundColor Red
-                Write-Host " Temp files from '$($profile.Name)' - Error: $_"
+                if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
             }
-        } else {
-            Write-Host "    - [FAIL]" -NoNewline -ForegroundColor Red
-            Write-Host " Temp files from '$($profile.Name)' - Folder does not exist"
         }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Scheduled Tasks.json' -Source 'Get-ScheduledTask' -RequiresCommand Get-ScheduledTask -Action {
+        param($dest)
+        $tasks = @(Get-ScheduledTask | ForEach-Object {
+            [pscustomobject]@{
+                TaskName = $_.TaskName; TaskPath = $_.TaskPath; State = [string]$_.State
+                Author = $_.Author; Description = $_.Description
+                Actions = @($_.Actions | Select-Object Execute, Arguments, WorkingDirectory, ClassId)
+                Triggers = @($_.Triggers | Select-Object Enabled, StartBoundary, EndBoundary)
+                Principal = $_.Principal | Select-Object UserId, GroupId, LogonType, RunLevel
+            }
+        })
+        Save-OdinJson -Destination $dest -Data $tasks
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Local Users.csv' -Source 'Get-LocalUser' -RequiresCommand Get-LocalUser -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-LocalUser | Select-Object Name, Enabled, SID, Description, LastLogon, PasswordLastSet }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Administrator Users.csv' -Source 'Built-in Administrators SID S-1-5-32-544' -RequiresCommand Get-LocalGroupMember -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]'S-1-5-32-544') | Select-Object Name, SID, ObjectClass, PrincipalSource }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'System Information\Open Sessions.txt' -Source 'qwinsta' -RequiresCommand 'qwinsta.exe' -Action {
+        param($dest)
+        & qwinsta.exe /server:localhost | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
+        if ($LASTEXITCODE -ne 0) { throw "qwinsta exit code: $LASTEXITCODE" }
+    }))
+    $results.Add((Invoke-OdinArtifact $root 'Connected Devices\ConnectedDevices.csv' -Source 'Get-PnpDevice' -RequiresCommand Get-PnpDevice -Action {
+        param($dest)
+        Save-OdinCsv $dest { Get-PnpDevice | Select-Object Status, Class, FriendlyName, InstanceId, Problem }
+    }))
+
+    $channels = @('Application', 'Security', 'System', 'Microsoft-Windows-Sysmon/Operational', 'Microsoft-Windows-TaskScheduler/Operational', 'Microsoft-Windows-PowerShell/Operational')
+    $eventSkip = if ($NoEventLogs) { 'Disabled by operator' } elseif (-not $isAdmin) { 'Elevation required for complete event-log collection' } else { '' }
+    $channelList = @()
+    $listError = ''
+    if (-not $eventSkip) {
+        try {
+            $channelList = @(& wevtutil.exe el)
+            if ($LASTEXITCODE -ne 0) { throw "wevtutil el exit code: $LASTEXITCODE" }
+        } catch { $listError = $_.Exception.Message }
     }
-}
-
-function Get-ConnectedDevices {
-    param (
-        [string]$path
-    )
-    Write-Host "`n" -NoNewline
-    Write-Host "$(Invoke-InfoDot) Collecting information about Connected Devices..."
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Collecting information about Connected Devices..." -path $path
-
-    $DeviceFolder = "$path\Connected Devices"
-    New-Item -Path $DeviceFolder -ItemType Directory -Force | Out-Null
-    
-    # Number of PnP devices
-    $recount = (Get-PnpDevice).Count
-    (Get-PnpDevice).Count | Out-Null ; Invoke-CheckExecution -result $? -artifact "Connected Devices" -tab yes -path $path
-    Write-Host " PnP Devices detected: $recount"
-
-    # Extract PnP devices
-    $ConnectedDevicesOutput = "$DeviceFolder\ConnectedDevices.csv"
-    Get-PnpDevice | Export-Csv -NoTypeInformation -Path $ConnectedDevicesOutput ; Invoke-CheckExecution -result $? -artifact "Connected Devices" -tab yes -path $path
-    Write-Host " Information recollected"
-}
-
-function Get-ChromeArtifacts {
-    param(
-        [string]$path
-    )
-
-    Write-Host "`n" -NoNewline
-    Write-Host "$(Invoke-InfoDot) Looking for installed browsers..."
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Looking for installed browsers..." -path $path
-    New-Item -Path $path -ItemType Directory -Force -Name "Browsers" | Out-Null
-
-    $chromeArtifacts = @(
-        @{ name = "History"; path = "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\History" },
-        @{ name = "Cookies"; path = "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Cookies" },
-        @{ name = "Cache"; path = "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Cache" },
-        @{ name = "Extensions"; path = "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Extensions" },
-        @{ name = "Login Data"; path = "$env:LOCALAPPDATA\Google\Chrome\User Data\Default\Login Data" }
-    )
-
-    $chromeProfilePath = "$env:LOCALAPPDATA\Google\Chrome\User Data"
-    $destinationPath = "$path\Browsers\Google Chrome"
-
-    if (Test-Path "$chromeProfilePath") {
-        Write-Host "    - " -NoNewline
-        Write-Host "$(Invoke-InfoDot) Collecting Google Chrome artifacts..."
-        Add-Log -message "[INFO] $(Get-CurrentTime) - Collecting Google Chrome artifacts..." -path $path
-        New-Item -Path "$path\Browsers" -ItemType Directory -Force -Name "Google Chrome" | Out-Null
-
-        foreach ($artifact in $chromeArtifacts) {
-            $filePath = $artifact.path
-            $destFilePath = "$destinationPath\$($artifact.name)"
-
-            if (Test-Path "$filePath") {
-                if ($artifact.name -eq "Extensions" -or $artifact.name -eq "Cache") {
-                    # Para Carpetas
-                    $destDir = $destFilePath
-                    if (Test-Path "$destDir") { Remove-Item -Path "$destDir" -Recurse -Force }
-                    Copy-Item -Path "$filePath" -Destination "$destDir" -Recurse -Force
-                } else {
-                    # Para Archivos
-                    Copy-Item -Path "$filePath" -Destination "$destFilePath" -Force
-                }
-            }
-        }
-
-        Write-Host "        - [ OK ]" -NoNewline -ForegroundColor Green
-        Write-Host " Artifacts have been collected"
-    } 
-}
-
-function Get-EdgeArtifacts {
-    param(
-        [string]$path
-    )
-
-    $edgeArtifacts = @(
-        @{ name = "History"; path = "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\History" },
-        @{ name = "Cookies"; path = "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Cookies" },
-        @{ name = "Cache"; path = "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Cache" },
-        @{ name = "Extensions"; path = "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Extensions" },
-        @{ name = "Login Data"; path = "$env:LOCALAPPDATA\Microsoft\Edge\User Data\Default\Login Data" }
-    )
-
-    $edgeProfilePath = "$env:LOCALAPPDATA\Microsoft\Edge\User Data"
-    $destinationPath = "$path\Browsers\Microsoft Edge"
-
-    if (Test-Path "$edgeProfilePath") {
-        Write-Host "`n" -NoNewline
-        Write-Host "    - " -NoNewline
-        Write-Host "$(Invoke-InfoDot) Collecting Microsoft Edge artifacts..."
-        Add-Log -message "[INFO] $(Get-CurrentTime) - Collecting Microsoft Edge artifacts..." -path $path
-        New-Item -Path "$path\Browsers" -ItemType Directory -Force -Name "Microsoft Edge" | Out-Null
-
-        foreach ($artifact in $edgeArtifacts) {
-            $filePath = $artifact.path
-            $destFilePath = "$destinationPath\$($artifact.name)"
-
-            if (Test-Path "$filePath") {
-                if ($artifact.name -eq "Extensions" -or $artifact.name -eq "Cache") {
-                    # Para Carpetas
-                    $destDir = $destFilePath
-                    if (Test-Path "$destDir") { Remove-Item -Path "$destDir" -Recurse -Force }
-                    Copy-Item -Path "$filePath" -Destination "$destDir" -Recurse -Force
-                } else {
-                    # Para Archivos
-                    Copy-Item -Path "$filePath" -Destination "$destFilePath" -Force
-                }
-            }
-        }
-
-        Write-Host "        - [ OK ]" -NoNewline -ForegroundColor Green
-        Write-Host " Artifacts have been collected"
-    } 
-}
-
-function Get-FirefoxArtifacts {
-    param (
-        [string]$path
-    )
-    # Comprobar si Firefox está instalado en el sistema mediante el Registro
-    $firefoxRegistryPath = @(
-        "HKLM:\SOFTWARE\Mozilla\Mozilla Firefox",
-        "HKLM:\SOFTWARE\Wow6432Node\Mozilla\Mozilla Firefox"  # Para sistemas de 64 bits que pueden tener Firefox instalado en WOW64
-    )
-    
-    $firefoxInstalled = $false
-
-    foreach ($registry_path in $firefoxRegistryPath) {
-        if (Test-Path $registry_path) {
-            $firefoxInstalled = $true
-            break
-        }
+    foreach ($channel in $channels) {
+        $skip = $eventSkip
+        if (-not $skip -and -not $listError -and $channel -notin $channelList) { $skip = 'Channel not installed' }
+        $name = $channel.Replace('/', '_') + '.evtx'
+        $results.Add((Invoke-OdinArtifact $root (Join-Path 'Event Viewer' $name) -Source $channel -SkipReason $skip -RequiresCommand 'wevtutil.exe' -Action {
+            param($dest)
+            if ($listError) { throw "Cannot enumerate channels: $listError" }
+            # Export the channel through the Windows event-log service.
+            & wevtutil.exe epl $channel $dest '/ow:false'
+            if ($LASTEXITCODE -ne 0) { throw "wevtutil epl exit code: $LASTEXITCODE" }
+            if (-not (Test-Path -LiteralPath $dest -PathType Leaf)) { throw 'EVTX export did not create an output file.' }
+        }))
     }
 
-    if (-not $firefoxInstalled) {
-        return
+    # Opt-in and current-account only. History files may be locked or inconsistent
+    # while browsers are running; errors are visible rather than silently ignored.
+    $browserSkip = if ($BrowserHistory) { '' } else { 'User-artifact acquisition not enabled' }
+    $historyFiles = [ordered]@{ Chrome = $null; Edge = $null; Brave = $null; Opera = $null }
+    if ($env:LOCALAPPDATA) {
+        $historyFiles.Chrome = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data\Default\History'
+        $historyFiles.Edge = Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data\Default\History'
+        $historyFiles.Brave = Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data\Default\History'
+    }
+    if ($env:APPDATA) {
+        $historyFiles.Opera = Join-Path $env:APPDATA 'Opera Software\Opera Stable\History'
+    }
+    foreach ($browser in $historyFiles.Keys) {
+        $source = $historyFiles[$browser]
+        $sourceSkip = if ($browserSkip) { $browserSkip } elseif (-not $source) { 'Current-account profile location unavailable' } else { '' }
+        $results.Add((Invoke-OdinArtifact $root (Join-Path "Browsers\$browser" 'History') -Source $source -SkipReason $sourceSkip -Action {
+            param($dest)
+            if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $dest -ErrorAction Stop }
+        }))
+    }
+    $firefoxRoot = if ($env:APPDATA) { Join-Path $env:APPDATA 'Mozilla\Firefox\Profiles' }
+    if ($BrowserHistory -and $firefoxRoot) {
+        try {
+            $profiles = if (Test-Path -LiteralPath $firefoxRoot -PathType Container) { @(Get-ChildItem -LiteralPath $firefoxRoot -Directory -ErrorAction Stop) } else { @() }
+            if (@($profiles).Count -eq 0) {
+                $results.Add((Invoke-OdinArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action {}))
+            }
+            foreach ($profile in $profiles) {
+                $source = Join-Path $profile.FullName 'places.sqlite'
+                $results.Add((Invoke-OdinArtifact $root (Join-Path "Browsers\Firefox\$($profile.Name)" 'places.sqlite') -Source $source -Action {
+                    param($dest)
+                    if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $dest -ErrorAction Stop }
+                }))
+            }
+        } catch {
+            $profileError = $_.Exception.Message
+            $results.Add((Invoke-OdinArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action { throw $profileError }))
+        }
+    } else {
+        $sourceSkip = if ($browserSkip) { $browserSkip } else { 'Current-account profile location unavailable' }
+        $results.Add((Invoke-OdinArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -SkipReason $sourceSkip -Action {}))
     }
 
-    Write-Host "`n" -NoNewline
-    Write-Host "    - " -NoNewline
-    Write-Host "$(Invoke-InfoDot) Collecting Firefox artifacts..."
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Collecting Firefox artifacts..." -path $path
-    New-Item -Path "$path\Browsers" -ItemType Directory -Force -Name "Mozilla Firefox" | Out-Null
-    $destinationPath = "$path\Browsers\Mozilla Firefox"
-
-    # Ubicación predeterminada de los perfiles de Firefox en Roaming y Local
-    $firefoxProfilePathRoaming = "$env:APPDATA\Mozilla\Firefox\Profiles"
-    $firefoxProfilePathLocal = "$env:LOCALAPPDATA\Mozilla\Firefox\Profiles"
-
-    if (Test-Path $firefoxProfilePathRoaming) {
-        # Obtener todos los perfiles de usuario de Firefox
-        $profiles = Get-ChildItem -Path $firefoxProfilePathRoaming -Directory
-
-        foreach ($profile in $profiles) {
-            # Excluir perfiles por defecto
-            if ($profile.Name -like '*default' -or $profile.Name -like '*default-release') {
-                continue
-            }
-
-            # Crear un subdirectorio específico para cada perfil en el destino
-            $profileDestination = Join-Path -Path $destinationPath -ChildPath $profile.Name
-            New-Item -Path $profileDestination -ItemType Directory -Force | Out-Null
-
-            # Lista de archivos de interés en cada perfil de Firefox en Roaming
-            $filesOfInterest = @("places.sqlite", "addons.json", "extensions.sqlite", "cookies.sqlite", "logins.json", "key3.db", "key4.db")
-
-            foreach ($file in $filesOfInterest) {
-                $sourceFile = Join-Path -Path $profile.FullName -ChildPath $file
-                # Copiar cada archivo encontrado al directorio de destino correspondiente
-                if (Test-Path $sourceFile) {
-                    Copy-Item -Path $sourceFile -Destination $profileDestination -Force -ErrorAction SilentlyContinue
-                }
-            }
-
-            # Manejar los directorios de caché desde Local
-            $localProfilePath = Join-Path -Path $firefoxProfilePathLocal -ChildPath $profile.Name
-            $DirsOfInterest = @("cache2")
-            foreach ($dir in $DirsOfInterest) {
-                $sourceDir = Join-Path -Path $localProfilePath -ChildPath $dir
-                # Copiar cada directorio encontrado al directorio de destino correspondiente
-                if (Test-Path $sourceDir) {
-                    Copy-Item -Path $sourceDir -Destination $profileDestination -Recurse -Force -ErrorAction SilentlyContinue
-                }
-            }
-        }
-        Write-Host "        - [ OK ]" -NoNewline -ForegroundColor Green
-        Write-Host " Artifacts have been collected"
-    } 
+    $results | Export-Csv -LiteralPath (Join-Path $root 'acquisition-status.csv') -NoTypeInformation -Encoding UTF8
+    $failures = @($results | Where-Object Status -eq 'Failed').Count
+    $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
+    $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
+    $metadata = [ordered]@{
+        Version = '2.0.0-rc.1'
+        CaseId = $Identifier
+        ComputerName = $env:COMPUTERNAME
+        AcquisitionAccount = $identity.Name
+        AcquisitionAccountSid = $identity.User.Value
+        Elevated = $isAdmin
+        PowerShellVersion = $PSVersionTable.PSVersion.ToString()
+        ProcessArchitecture = $architecture
+        TimeZone = [TimeZoneInfo]::Local.Id
+        StartedUtc = $start
+        CollectionEndedUtc = Get-OdinUtc
+        ScriptSHA256 = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
+        Status = $runStatus
+        Outcomes = @($results | Group-Object Status | Select-Object Name, Count)
+        BrowserHistoryEnabled = [bool]$BrowserHistory
+        EventLogsDisabled = [bool]$NoEventLogs
+    }
+    Save-OdinJson -Destination (Join-Path $root 'acquisition.json') -Data $metadata
+    Write-OdinLog -Root $root -Message ('[INFO] Collection ended. Failed collectors: {0}. Sealing evidence.' -f $failures)
+    # Never modify files in the evidence directory after hashing.
+    Get-OdinManifest -Root $root | Export-Csv -LiteralPath (Join-Path $root 'manifest.sha256.csv') -NoTypeInformation -Encoding UTF8
+    if (-not $NoArchive) {
+        $archive = New-OdinArchive -Root $root
+        Write-Host "Verified archive: $archive"
+        Write-Host "Archive SHA-256: $archive.sha256"
+    }
+    Write-Host "Evidence directory retained: $root"
+    if ($failures -gt 0) {
+        Write-Warning "$failures collector(s) failed. Review acquisition-status.csv; partial evidence retained."
+        return 2
+    }
+    return 0
 }
 
-function Get-OperaArtifacts {
-    param(
-        [string]$path
-    )
-
-    $operaArtifacts = @(
-        @{ name = "History"; path = "$env:APPDATA\Opera Software\Opera Stable\History" },
-        @{ name = "Cookies"; path = "$env:APPDATA\Opera Software\Opera Stable\Cookies" },
-        @{ name = "Cache"; path = "$env:LOCALAPPDATA\Opera Software\Opera Stable\Cache" },
-        @{ name = "Extensions"; path = "$env:APPDATA\Opera Software\Opera Stable\Extensions" },
-        @{ name = "Login Data"; path = "$env:APPDATA\Opera Software\Opera Stable\Login Data" }
-    )
-
-    $operaProfilePath = "$env:APPDATA\Opera Software\Opera Stable"
-    $destinationPath = "$path\Browsers\Opera"
-
-    if (Test-Path "$operaProfilePath") {
-        Write-Host "`n" -NoNewline
-        Write-Host "    - " -NoNewline
-        Write-Host "$(Invoke-InfoDot) Collecting Opera artifacts..."
-        Add-Log -message "[INFO] $(Get-CurrentTime) - Collecting Opera artifacts..." -path $path
-        New-Item -Path "$path\Browsers" -ItemType Directory -Force -Name "Opera" | Out-Null
-
-        foreach ($artifact in $operaArtifacts) {
-            $filePath = $artifact.path
-            $destFilePath = "$destinationPath\$($artifact.name)"
-
-            if (Test-Path "$filePath") {
-                if ($artifact.name -eq "Extensions" -or $artifact.name -eq "Cache") {
-                    # Para Carpetas
-                    $destDir = $destFilePath
-                    if (Test-Path "$destDir") { Remove-Item -Path "$destDir" -Recurse -Force }
-                    Copy-Item -Path "$filePath" -Destination "$destDir" -Recurse -Force
-                } else {
-                    # Para Archivos
-                    Copy-Item -Path "$filePath" -Destination "$destFilePath" -Force
-                }
-            }
-        }
-
-        Write-Host "        - [ OK ]" -NoNewline -ForegroundColor Green
-        Write-Host " Artifacts have been collected"
+# Dot-sourcing defines functions for synthetic tests without collecting host data.
+if ($MyInvocation.InvocationName -ne '.') {
+    try {
+        exit (Invoke-OdinCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory)
+    } catch {
+        Write-Error -ErrorRecord $_ -ErrorAction Continue
+        Write-Warning 'ODIN did not complete successfully. Any evidence directory or partial archive has been retained.'
+        exit 1
     }
 }
-
-function Get-BraveArtifacts {
-    param(
-        [string]$path
-    )
-	
-    $braveArtifacts = @(
-        @{ name = "History"; path = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\History" },
-        @{ name = "Cookies"; path = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Cookies" },
-        @{ name = "Cache"; path = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Cache" },
-        @{ name = "Extensions"; path = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Extensions" },
-        @{ name = "Login Data"; path = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data\Default\Login Data" }
-    )
-
-    $braveProfilePath = "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data"
-    $destinationPath = "$path\Browsers\Brave"
-
-    if (Test-Path "$braveProfilePath") {
-        Write-Host "`n" -NoNewline
-		Write-Host "    - " -NoNewline
-        Write-Host "$(Invoke-InfoDot) Collecting Brave artifacts..."
-        Add-Log -message "[INFO] $(Get-CurrentTime) - Collecting Brave artifacts..." -path $path
-        New-Item -Path "$path\Browsers" -ItemType Directory -Force -Name "Brave" | Out-Null
-
-        foreach ($artifact in $braveArtifacts) {
-            $filePath = $artifact.path
-            $destFilePath = "$destinationPath\$($artifact.name)"
-
-            if (Test-Path "$filePath") {
-                if ($artifact.name -eq "Extensions" -or $artifact.name -eq "Cache") {
-                    # Para Carpetas
-                    $destDir = $destFilePath
-                    if (Test-Path "$destDir") { Remove-Item -Path "$destDir" -Recurse -Force }
-                    Copy-Item -Path "$filePath" -Destination "$destDir" -Recurse -Force
-                } else {
-                    # Para Archivos
-                    Copy-Item -Path "$filePath" -Destination "$destFilePath" -Force
-                }
-            }
-        }
-
-        Write-Host "        - [ OK ]" -NoNewline -ForegroundColor Green
-        Write-Host " Artifacts have been collected"
-    }
-}
-
-# Check for Administrator privileges
-$isAdmin = [bool](New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-
-if ($isAdmin) {
-    Write-Host "$(Invoke-InfoDot) Session with administrator privileges created"
-} else {
-    Write-Host "$(Invoke-WarningDot) No administrator privileges detected. Use administrator privileges for the extraction of all artifacts!!"
-    Write-Host "$(Invoke-WarningDot) Non administrator session created..."
-}
-
-Write-Host "$(Invoke-InfoDot) Creating output directory..."
-$CurrentPath = $pwd
-$ExecutionTime = $(get-date -f yyyy-MM-dd)
-$WorkingFolder = "$CurrentPath\DFIR-$env:computername-$ExecutionTime"
-mkdir -Force $WorkingFolder | Out-Null
-Write-Host "$(Invoke-InfoDot) Output directory created: $WorkingFolder"
-Add-Log -message "[INFO] $(Get-CurrentTime) - Output directory created - $WorkingFolder" -path $WorkingFolder
-
-# Detects current user and SID
-$currentUsername = (Get-WmiObject Win32_Process -f 'Name="explorer.exe"').GetOwner().User
-$currentUserSid = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\*' | Where-Object {$_.PSChildName -match 'S-1-5-21-\d+-\d+\-\d+\-\d+$' -and $_.ProfileImagePath -match "\\$currentUsername$"} | ForEach-Object{$_.PSChildName}
-Write-Host "$(Invoke-InfoDot) Current user detected: $currentUsername ($currentUserSid)"
-Add-Log -message "[INFO] $(Get-CurrentTime) - Current user detected: $currentUsername ($currentUserSid)" -path $WorkingFolder
-# Log if current user has admin privs
-if ($isAdmin) {
-    Add-Log -message "[INFO] $(Get-CurrentTime) - Current user has Administrator rights" -path $WorkingFolder
-} else {
-    Add-Log -message "[WARN] $(Get-CurrentTime) - Current user doesn't have Administrator rights" -path $WorkingFolder
-}
-
-
-function Invoke-WithoutAdminPrivilege {
-    param(
-        [Parameter(Mandatory=$false)][String]$UserSid,
-        [Parameter(Mandatory=$false)][String]$Username
-    )
-    Get-System -path $WorkingFolder
-    Get-ChromeArtifacts -path $WorkingFolder
-    Get-EdgeArtifacts -path $WorkingFolder
-    Get-FirefoxArtifacts -path $WorkingFolder
-    Get-OperaArtifacts -path $WorkingFolder
-    Get-BraveArtifacts -path $WorkingFolder
-    Get-OutlookCache -path $WorkingFolder
-    Get-ConnectedDevices -path $WorkingFolder
-}
-
-function Invoke-WithAdminPrivilege {
-    Get-EventViewerFiles -path $WorkingFolder
-    Get-AllPowershellHistory -path $WorkingFolder
-    Get-TempFiles -path $WorkingFolder
-}
-
-Invoke-WithoutAdminPrivilege -UserSid $currentUserSid -Username $currentUsername
-if ($isAdmin) {
-    Invoke-WithAdminPrivilege
-}
-
-ConvertTo-Zip -folderPath $WorkingFolder
