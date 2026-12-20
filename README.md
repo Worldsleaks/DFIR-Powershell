@@ -63,7 +63,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Verify evidence independently
 
-[ArtifactHog Verify](verify/README.md) is a read-only offline CLI for Linux, Windows and macOS analyst workstations. Download the `artifacthog-verify-binaries` package from a successful verifier CI run. It validates the full sealed file manifest, rejects unexpected/nonregular files and unsafe ZIP paths, and compares an externally recorded SHA-256 if provided. Verification never extracts an archive and is not proof of authenticity or acquisition completeness.
+[ArtifactHog Verify](verify/README.md) (currently 2.2.0-rc.2) is a read-only offline CLI for Linux, Windows and macOS analyst workstations. Download the `artifacthog-verify-binaries` package from a successful verifier CI run. It validates the full sealed file manifest, rejects unexpected/nonregular files and unsafe ZIP paths, and compares an externally recorded SHA-256 if provided. Verification never extracts an archive and is not proof of authenticity or acquisition completeness.
 
 ```bash
 ./artifacthog-verify-linux-amd64 --json /mnt/evidence/DFIR-example.zip
