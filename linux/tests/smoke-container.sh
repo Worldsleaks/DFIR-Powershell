@@ -11,8 +11,8 @@ docker pull "$image"
 set +e
 docker run --rm --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --pids-limit 128 --memory 256m \
-  --user 65534:65534 -v "$binary:/odin:ro" -v "$out:/evidence:rw" \
-  "$image" /odin --out /evidence --case-id CI-SYNTHETIC --skip-logs \
+  --user 65534:65534 -v "$binary:/artifacthog:ro" -v "$out:/evidence:rw" \
+  "$image" /artifacthog --out /evidence --case-id CI-SYNTHETIC --skip-logs \
   --max-artifact-mib 2 --max-total-mib 32 --timeout 5s
 rc=$?
 set -e

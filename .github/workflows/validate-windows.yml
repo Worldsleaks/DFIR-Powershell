@@ -1,0 +1,47 @@
+name: ArtifactHog Windows validation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows-powershell:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate Windows PowerShell 5.1
+        shell: powershell
+        run: ./windows/tests/Test-ArtifactHog.ps1
+  powershell-7:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate PowerShell 7
+        shell: pwsh
+        run: ./windows/tests/Test-ArtifactHog.ps1
+  package:
+    needs: [windows-powershell, powershell-7]
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package validated Windows script
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path windows/dist -Force | Out-Null
+          Copy-Item -LiteralPath windows/ArtifactHog.ps1 -Destination windows/dist/ArtifactHog.ps1
+          $hash = (Get-FileHash -LiteralPath windows/dist/ArtifactHog.ps1 -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ArtifactHog.ps1" | Set-Content -LiteralPath windows/dist/SHA256SUMS -Encoding ascii
+      - name: Upload Windows script and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifacthog-windows
+          path: windows/dist/
+          if-no-files-found: error
+          retention-days: 90

@@ -237,7 +237,7 @@ func writeStatuses(root string,rows []artifactResult)error{
 	if err:=f.Sync(); err!=nil { return err }; return f.Close()
 }
 
-// Protect spreadsheet viewers from formula-like tool stderr; the unmodified detail remains in Odin.log.
+// Protect spreadsheet viewers from formula-like tool stderr; the unmodified detail remains in ArtifactHog.log.
 func safeCSVDetail(s string) string {
 	trimmed:=strings.TrimLeft(s," \t\r\n")
 	if len(trimmed)>0 && strings.ContainsRune("=+-@",rune(trimmed[0])) { return "'"+s }; return s
