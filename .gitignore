@@ -1,0 +1,5 @@
+# Local DFIR output; never commit evidence
+DFIR-*/
+DFIR-*.zip
+DFIR-*.zip.sha256
+DFIR-*.zip.partial
