@@ -1,4 +1,4 @@
-// ODIN Linux: local, authorized incident-response triage.
+// ArtifactHog Linux: local, authorized incident-response triage.
 package main
 
 import (
@@ -29,7 +29,7 @@ type config struct {
 
 func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	var c config
-	f := flag.NewFlagSet("odin-linux", flag.ContinueOnError)
+	f := flag.NewFlagSet("artifacthog-linux", flag.ContinueOnError)
 	f.SetOutput(out)
 	f.StringVar(&c.Output, "out", ".", "approved evidence destination")
 	f.StringVar(&c.CaseID, "case-id", "", "case identifier (metadata only)")
@@ -92,10 +92,10 @@ func main() {
 	cfg, showVersion, err := parseArgs(os.Args[1:], os.Stderr)
 	if errors.Is(err, flag.ErrHelp) { return }
 	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
-	if showVersion { fmt.Printf("ODIN Linux %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH); return }
+	if showVersion { fmt.Printf("ArtifactHog Linux %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH); return }
 	code, err := run(cfg)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ODIN:", err)
+		fmt.Fprintln(os.Stderr, "ArtifactHog:", err)
 		fmt.Fprintln(os.Stderr, "Any evidence directory and partial archive have been retained.")
 		os.Exit(1)
 	}
@@ -108,7 +108,7 @@ func run(cfg config) (int, error) {
 	if err != nil { return 1, err }
 	fmt.Println("Evidence directory:", root)
 	start := utc()
-	log, err := createPrivate(filepath.Join(root, "Odin.log"))
+	log, err := createPrivate(filepath.Join(root, "ArtifactHog.log"))
 	if err != nil { return 1, err }
 	defer log.Close()
 	c := collector{root: root, cfg: cfg, log: log}

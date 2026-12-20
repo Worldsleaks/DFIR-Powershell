@@ -1,37 +1,36 @@
-# ODIN Linux — live-triage collector
+# ArtifactHog Linux — live-triage collector
 
 Version: **2.1.0-rc.1** (release candidate)
 
-ODIN Linux is a standalone, locally executed ELF collector for authorized enterprise Linux incident response. It uses Go's standard library and static builds (CGO disabled); no Go runtime, Python, Bash, package installation or agent is needed on the target. Optional native commands provide richer evidence when present.
+ArtifactHog Linux is a standalone, locally executed ELF collector for authorized enterprise Linux incident response. It uses Go's standard library and static builds (CGO disabled); no Go runtime, Python, Bash, package installation or agent is needed on the target. Optional native commands provide richer evidence when present.
 
 ## Download and verify
 
-1. Open a successful [ODIN Linux validation and binaries](https://github.com/Worldsleaks/DFIR-Powershell/actions/workflows/validate-linux.yml) run and download the **odin-linux-binaries** artifact. CI artifacts expire; retain a verified copy under your organization's approved software distribution process.
+1. Open a successful [ArtifactHog Linux validation and binaries](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) run and download the **artifacthog-linux-binaries** artifact. CI artifacts expire; retain a verified copy under your organization's approved software distribution process.
 2. Select the suitable binary using 'uname -m':
 
 | uname -m | Binary |
 |---|---|
-| x86_64 | odin-linux-amd64 |
-| aarch64 | odin-linux-arm64 |
-| ppc64le | odin-linux-ppc64le |
-| s390x | odin-linux-s390x |
+| x86_64 | artifacthog-linux-amd64 |
+| aarch64 | artifacthog-linux-arm64 |
+| ppc64le | artifacthog-linux-ppc64le |
+| s390x | artifacthog-linux-s390x |
 
-3. Verify the SHA256SUMS file via a trusted acquisition/distribution channel, then compare the downloaded binary's hash. Hashes are not signatures.
+3. Verify the SHA256SUMS file via a trusted acquisition/distribution channel and validate the downloaded binaries. Hashes are not signatures.
 
 ~~~bash
-sha256sum odin-linux-amd64
-grep 'odin-linux-amd64$' SHA256SUMS
-chmod +x odin-linux-amd64
-./odin-linux-amd64 --version
+sha256sum -c SHA256SUMS
+chmod +x artifacthog-linux-amd64
+./artifacthog-linux-amd64 --version
 ~~~
 
 Run with explicit authorization and an approved local evidence destination:
 
 ~~~bash
-sudo ./odin-linux-amd64 --out /mnt/evidence --case-id IR-2026-001
+sudo ./artifacthog-linux-amd64 --out /mnt/evidence --case-id IR-2026-001
 ~~~
 
-Running as an ordinary account is supported, but permission-limited data can be absent or partial. ODIN does not elevate itself.
+Running as an ordinary account is supported, but permission-limited data can be absent or partial. ArtifactHog does not elevate itself.
 
 ## Enterprise compatibility
 
@@ -81,7 +80,7 @@ The Linux CI builds amd64, arm64, ppc64le and s390x and exercises the amd64 bina
 For a smaller live response run:
 
 ~~~bash
-./odin-linux-amd64 --out /mnt/evidence --case-id IR-001 --skip-logs \
+./artifacthog-linux-amd64 --out /mnt/evidence --case-id IR-001 --skip-logs \
   --max-artifact-mib 4 --max-total-mib 64 --timeout 5s
 ~~~
 
@@ -89,11 +88,11 @@ Limits are not a guarantee of maximum wall-clock time: direct reads from a hung 
 
 ## Evidence format and integrity
 
-The output follows ODIN Windows conventions:
+The output follows ArtifactHog's shared evidence convention:
 
 ~~~text
 DFIR-host-<UTC timestamp>-<random>/        (0700)
-  Odin.log                                (0600)
+  ArtifactHog.log                                (0600)
   acquisition.json
   acquisition-status.csv
   manifest.sha256.csv
@@ -108,7 +107,7 @@ DFIR-host-<UTC timestamp>-<random>.zip.sha256
 ~~~
 
 - 'acquisition.json' stores the version, case ID, host, execution UID/effective UID, architecture, kernel, detected distribution, timezone and UTC interval, binary hash, observed namespace scope, configuration and outcome totals.
-- 'acquisition-status.csv' uses the same columns as Windows (Artifact, Source, Status, StartedUtc, EndedUtc, Bytes, Detail). 'Collected' means the requested output/window was written; 'NoData', 'Skipped', 'Unavailable', 'Partial' and 'Failed' are distinct. Formula-like error detail is escaped for spreadsheet import; the underlying detail also appears in the log.
+- 'acquisition-status.csv' uses the shared cross-platform columns (Artifact, Source, Status, StartedUtc, EndedUtc, Bytes, Detail). 'Collected' means the requested output/window was written; 'NoData', 'Skipped', 'Unavailable', 'Partial' and 'Failed' are distinct. Formula-like error detail is escaped for spreadsheet import; the underlying detail also appears in the log.
 - 'manifest.sha256.csv' contains the relative path, byte length and SHA-256 of every output file, including metadata and log but excluding itself.
 - The ZIP is streamed, checked against the sealed manifest (including its own digest as a separate entry), checked for unexpected or duplicate entries and then published without overwriting existing files. The source directory is retained. A '.partial' archive is not a verified published package.
 - Atomic no-clobber publication uses a hard link on the destination filesystem. On an unsupported filesystem use '--skip-archive', preserve the sealed directory and package it with your approved evidence workflow.
@@ -118,15 +117,19 @@ Exit 0: ended with outcomes recorded (review unavailable/skipped/no-data states)
 Exit 1: fatal setup, metadata, manifest, archive or other operation failure; check retained output.
 Exit 2: one or more collectors produced partial or failed output; review the status CSV.
 
+## Migration from ODIN
+
+The project was previously named ODIN / DFIR-Powershell. The binary names are now `artifacthog-linux-<architecture>` and new acquisition runs write `ArtifactHog.log`. The CLI flags, collector versions, evidence schema and acquisition scope remain unchanged by the reorganization. Previously created evidence is not migrated or removed.
+
 ## Build from source and validate
 
 ~~~bash
 cd linux
 go test -v ./...
 go vet ./...
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o odin-linux-amd64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o artifacthog-linux-amd64 .
 ~~~
 
 Unit tests use synthetic files for status, size caps, secure permissions, overwrite rejection, log tails, exclusion of password fields, symlink/FIFO refusal, manifests, hidden files, ZIP hashes and tampering. CI runs additional container smoke tests without collecting the CI host or uploading the test evidence. For production, validate actual acquisition in representative approved Linux VMs, including restricted accounts, systemd, auditd, container and filesystem configurations. The initial release is not a forensic imaging or validation certification.
 
-On a compromised endpoint the kernel, system tools, logs and metadata may be misleading. Use an externally verified copy of ODIN and approved offline forensic tools for corroboration; do not treat a successful exit as proof of absence of compromise.
+On a compromised endpoint the kernel, system tools, logs and metadata may be misleading. Use an externally verified copy of ArtifactHog and approved offline forensic tools for corroboration; do not treat a successful exit as proof of absence of compromise.

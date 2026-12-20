@@ -1,4 +1,4 @@
-name: ODIN Linux validation and binaries
+name: ArtifactHog Linux validation and binaries
 on: [push, pull_request]
 permissions:
   contents: read
@@ -31,17 +31,17 @@ jobs:
         run: |
           mkdir -p dist
           for arch in amd64 arm64 ppc64le s390x; do
-            GOARCH="$arch" GOAMD64=v1 go build -trimpath -o "dist/odin-linux-$arch" .
-            file "dist/odin-linux-$arch"
-            if readelf -l "dist/odin-linux-$arch" | grep -q INTERP; then
+            GOARCH="$arch" GOAMD64=v1 go build -trimpath -o "dist/artifacthog-linux-$arch" .
+            file "dist/artifacthog-linux-$arch"
+            if readelf -l "dist/artifacthog-linux-$arch" | grep -q INTERP; then
               echo "Unexpected dynamic interpreter for $arch"; exit 1
             fi
           done
-          (cd dist && sha256sum odin-linux-* > SHA256SUMS)
+          (cd dist && sha256sum artifacthog-linux-* > SHA256SUMS)
       - name: Upload executable binaries and checksums
         uses: actions/upload-artifact@v4
         with:
-          name: odin-linux-binaries
+          name: artifacthog-linux-binaries
           path: linux/dist/
           if-no-files-found: error
           retention-days: 90
@@ -72,9 +72,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: odin-linux-binaries
+          name: artifacthog-linux-binaries
           path: build
       - name: Run constrained unprivileged acquisition
         env:
           IMAGE: ${{ matrix.image }}
-        run: bash linux/tests/smoke-container.sh "$IMAGE" build/odin-linux-amd64
+        run: bash linux/tests/smoke-container.sh "$IMAGE" build/artifacthog-linux-amd64

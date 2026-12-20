@@ -1,0 +1,75 @@
+#Requires -Version 5.1
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$scriptPath = Join-Path $root 'ArtifactHog.ps1'
+$tokens = $null
+$parseErrors = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count -gt 0) { throw ($parseErrors | Out-String) }
+. $scriptPath
+
+function Assert-ArtifactHogTest {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) { throw $Message }
+}
+
+function Seal-ArtifactHogTestDirectory {
+    param([string]$Directory)
+    Get-ArtifactHogManifest -Root $Directory | Export-Csv -LiteralPath (Join-Path $Directory 'manifest.sha256.csv') -NoTypeInformation -Encoding UTF8
+}
+
+# Synthetic files only: this suite never runs the live endpoint collectors.
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('artifacthog-tests-' + [Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($testRoot)
+try {
+    $one = New-ArtifactHogRunDirectory -ParentPath $testRoot -ComputerName 'TEST'
+    $two = New-ArtifactHogRunDirectory -ParentPath $testRoot -ComputerName 'TEST'
+    Assert-ArtifactHogTest ($one -ne $two) 'Run directories must be unique.'
+
+    $good = Invoke-ArtifactHogArtifact -Root $one -RelativePath 'Synthetic\ok.txt' -Source 'fixture' -Action { param($p) Set-Content -LiteralPath $p -Value 'test evidence' -Encoding UTF8 }
+    Assert-ArtifactHogTest ($good.Status -eq 'Collected' -and $good.Bytes -gt 0) 'Successful collection must record bytes.'
+    $empty = Invoke-ArtifactHogArtifact -Root $one -RelativePath 'Synthetic\empty.txt' -Action {}
+    Assert-ArtifactHogTest ($empty.Status -eq 'NoData') 'Empty result must be explicit.'
+    $skipped = Invoke-ArtifactHogArtifact -Root $one -RelativePath 'Synthetic\skipped.txt' -SkipReason 'test skip' -Action { throw 'must not run' }
+    Assert-ArtifactHogTest ($skipped.Status -eq 'Skipped') 'Disabled collector must be skipped.'
+    $missing = Invoke-ArtifactHogArtifact -Root $one -RelativePath 'Synthetic\missing.txt' -RequiresCommand 'ArtifactHog-Command-Does-Not-Exist' -Action { throw 'must not run' }
+    Assert-ArtifactHogTest ($missing.Status -eq 'Unavailable') 'Missing command must be recorded.'
+    $failed = Invoke-ArtifactHogArtifact -Root $one -RelativePath 'Synthetic\partial.txt' -Action {
+        param($p)
+        Set-Content -LiteralPath $p -Value 'partial'
+        throw 'synthetic acquisition failure'
+    }
+    Assert-ArtifactHogTest ($failed.Status -eq 'Failed' -and $failed.Detail -match 'synthetic acquisition failure') 'Collection failure must retain the error.'
+    Assert-ArtifactHogTest (Test-Path -LiteralPath (Join-Path $one 'Synthetic\partial.txt')) 'Partial evidence must not be deleted.'
+    $refused = Invoke-ArtifactHogArtifact -Root $one -RelativePath 'Synthetic\ok.txt' -Action { throw 'must not run' }
+    Assert-ArtifactHogTest ($refused.Status -eq 'Failed' -and $refused.Detail -match 'Refusing to overwrite') 'Artifact overwrite must be refused.'
+
+    $hiddenPath = Join-Path $one 'Synthetic\hidden.txt'
+    Set-Content -LiteralPath $hiddenPath -Value 'hidden fixture'
+    (Get-Item -LiteralPath $hiddenPath).Attributes = [IO.FileAttributes]::Hidden
+    Seal-ArtifactHogTestDirectory $one
+    $manifest = @(Import-Csv -LiteralPath (Join-Path $one 'manifest.sha256.csv'))
+    Assert-ArtifactHogTest ($manifest.Path -contains 'Synthetic/hidden.txt') 'Hidden file must be hashed.'
+    Assert-ArtifactHogTest ($manifest.Path -notcontains 'manifest.sha256.csv') 'Manifest must not hash itself.'
+    $archive = New-ArtifactHogArchive -Root $one
+    Assert-ArtifactHogTest (Test-Path -LiteralPath $one -PathType Container) 'Original evidence must remain after compression.'
+    Assert-ArtifactHogTest (Test-ArtifactHogArchive -Root $one -Archive $archive) 'Archive must match the sealed manifest.'
+    $sidecar = (Get-Content -LiteralPath "$archive.sha256" -Raw).Trim()
+    Assert-ArtifactHogTest ($sidecar.Split(' ')[0] -eq (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash) 'Archive sidecar must match the ZIP.'
+    $duplicateRejected = $false
+    try { New-ArtifactHogArchive -Root $one | Out-Null } catch { $duplicateRejected = $true }
+    Assert-ArtifactHogTest $duplicateRejected 'Existing archive must not be overwritten.'
+
+    Set-Content -LiteralPath (Join-Path $two 'fixture.txt') -Value 'original'
+    Seal-ArtifactHogTestDirectory $two
+    Add-Content -LiteralPath (Join-Path $two 'fixture.txt') -Value 'modified'
+    $tamperRejected = $false
+    try { New-ArtifactHogArchive -Root $two | Out-Null } catch { $tamperRejected = $true }
+    Assert-ArtifactHogTest $tamperRejected 'Changes after sealing must prevent archive publication.'
+    Assert-ArtifactHogTest (-not (Test-Path -LiteralPath "$two.zip")) 'Unverified archive must not use the final filename.'
+    Assert-ArtifactHogTest (Test-Path -LiteralPath (Join-Path $two 'fixture.txt')) 'Evidence must survive archive failure.'
+    Write-Host 'All ArtifactHog synthetic checks passed.'
+} finally {
+    # Only the test-owned GUID directory is deleted.
+    Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
+}

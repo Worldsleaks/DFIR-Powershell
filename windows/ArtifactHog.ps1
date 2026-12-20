@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ODIN - Windows DFIR triage collector (2.0.0-rc.1).
+    ArtifactHog - Windows DFIR triage collector (2.0.0-rc.1).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -18,7 +18,7 @@
     Include current-account browser history snapshots (may contain personal data).
     No credentials, cookies, session data, keys, or browser caches are collected.
 .EXAMPLE
-    .\Odin.ps1 -OutputPath E:\Evidence -CaseId IR-1234
+    .\ArtifactHog.ps1 -OutputPath E:\Evidence -CaseId IR-1234
 #>
 [CmdletBinding()]
 param(
@@ -29,16 +29,16 @@ param(
     [switch]$IncludeBrowserHistory
 )
 
-function Get-OdinUtc {
+function Get-ArtifactHogUtc {
     [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
 }
 
-function Write-OdinLog {
+function Write-ArtifactHogLog {
     param([string]$Root, [string]$Message)
-    Add-Content -LiteralPath (Join-Path $Root 'Odin.log') -Value ('{0} {1}' -f (Get-OdinUtc), $Message) -Encoding UTF8 -ErrorAction Stop
+    Add-Content -LiteralPath (Join-Path $Root 'ArtifactHog.log') -Value ('{0} {1}' -f (Get-ArtifactHogUtc), $Message) -Encoding UTF8 -ErrorAction Stop
 }
 
-function New-OdinRunDirectory {
+function New-ArtifactHogRunDirectory {
     param([string]$ParentPath, [string]$ComputerName)
     $parent = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ParentPath)
     [void][IO.Directory]::CreateDirectory($parent)
@@ -51,7 +51,7 @@ function New-OdinRunDirectory {
     return $root
 }
 
-function Save-OdinCsv {
+function Save-ArtifactHogCsv {
     param([string]$Destination, [scriptblock]$Query)
     $rows = @(& $Query)
     if ($rows.Count -gt 0) {
@@ -59,12 +59,12 @@ function Save-OdinCsv {
     }
 }
 
-function Save-OdinJson {
+function Save-ArtifactHogJson {
     param([string]$Destination, [object]$Data)
     ConvertTo-Json -InputObject $Data -Depth 10 | Set-Content -LiteralPath $Destination -Encoding UTF8 -ErrorAction Stop
 }
 
-function Invoke-OdinArtifact {
+function Invoke-ArtifactHogArtifact {
     param(
         [string]$Root,
         [string]$RelativePath,
@@ -73,7 +73,7 @@ function Invoke-OdinArtifact {
         [string]$SkipReason = '',
         [string]$Source = ''
     )
-    $started = Get-OdinUtc
+    $started = Get-ArtifactHogUtc
     $destination = Join-Path $Root $RelativePath
     $status = 'Failed'
     $detail = ''
@@ -105,8 +105,8 @@ function Invoke-OdinArtifact {
             $size = (Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue).Length
         }
     }
-    $ended = Get-OdinUtc
-    Write-OdinLog -Root $Root -Message ('[{0}] {1} {2}' -f $status, $RelativePath, ($detail -replace '[\r\n]+', ' '))
+    $ended = Get-ArtifactHogUtc
+    Write-ArtifactHogLog -Root $Root -Message ('[{0}] {1} {2}' -f $status, $RelativePath, ($detail -replace '[\r\n]+', ' '))
     Write-Host ('[{0}] {1}' -f $status, $RelativePath)
     [pscustomobject][ordered]@{
         Artifact = $RelativePath.Replace('\', '/')
@@ -119,7 +119,7 @@ function Invoke-OdinArtifact {
     }
 }
 
-function Get-OdinInstalledSoftware {
+function Get-ArtifactHogInstalledSoftware {
     # Query uninstall registry entries rather than the MSI provider; no repair calls.
     $roots = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
@@ -143,7 +143,7 @@ function Get-OdinInstalledSoftware {
     }
 }
 
-function Get-OdinManifest {
+function Get-ArtifactHogManifest {
     param([string]$Root)
     $prefix = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@('\', '/')) + [IO.Path]::DirectorySeparatorChar
     foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop | Sort-Object FullName) {
@@ -157,11 +157,11 @@ function Get-OdinManifest {
     }
 }
 
-function Test-OdinArchive {
+function Test-ArtifactHogArchive {
     param([string]$Root, [string]$Archive)
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
     $expected = @{}
-    foreach ($row in Get-OdinManifest -Root $Root) {
+    foreach ($row in Get-ArtifactHogManifest -Root $Root) {
         $expected[$row.Path] = $row
     }
     $manifestPath = Join-Path $Root 'manifest.sha256.csv'
@@ -210,7 +210,7 @@ function Test-OdinArchive {
     return $true
 }
 
-function New-OdinArchive {
+function New-ArtifactHogArchive {
     param([string]$Root)
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
     $archive = "$Root.zip"
@@ -221,7 +221,7 @@ function New-OdinArchive {
     }
     # The source folder is never removed, even on success.
     [IO.Compression.ZipFile]::CreateFromDirectory($Root, $partial, [IO.Compression.CompressionLevel]::Optimal, $false)
-    if (-not (Test-OdinArchive -Root $Root -Archive $partial)) { throw 'Archive verification failed.' }
+    if (-not (Test-ArtifactHogArchive -Root $Root -Archive $partial)) { throw 'Archive verification failed.' }
     $hash = (Get-FileHash -LiteralPath $partial -Algorithm SHA256 -ErrorAction Stop).Hash
     [IO.File]::Move($partial, $archive)
     # CreateNew refuses to replace an existing sidecar.
@@ -235,7 +235,7 @@ function New-OdinArchive {
     return $archive
 }
 
-function Invoke-OdinCollection {
+function Invoke-ArtifactHogCollection {
     param(
         [string]$ParentPath,
         [string]$Identifier,
@@ -244,67 +244,67 @@ function Invoke-OdinCollection {
         [switch]$BrowserHistory
     )
     $ErrorActionPreference = 'Stop'
-    if ($env:OS -ne 'Windows_NT') { throw 'ODIN requires Windows.' }
+    if ($env:OS -ne 'Windows_NT') { throw 'ArtifactHog requires Windows.' }
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    $root = New-OdinRunDirectory -ParentPath $ParentPath -ComputerName $env:COMPUTERNAME
-    $start = Get-OdinUtc
-    Write-Host "ODIN evidence directory: $root"
-    Write-OdinLog -Root $root -Message ('[INFO] Started; elevated={0}' -f $isAdmin)
+    $root = New-ArtifactHogRunDirectory -ParentPath $ParentPath -ComputerName $env:COMPUTERNAME
+    $start = Get-ArtifactHogUtc
+    Write-Host "ArtifactHog evidence directory: $root"
+    Write-ArtifactHogLog -Root $root -Message ('[INFO] Started; elevated={0}' -f $isAdmin)
     $results = [Collections.Generic.List[object]]::new()
 
     # Start with volatile system/network state. Each collector is isolated.
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Processes.csv' -Source 'Win32_Process' -RequiresCommand Get-CimInstance -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Processes.csv' -Source 'Win32_Process' -RequiresCommand Get-CimInstance -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-CimInstance Win32_Process | Select-Object Name, ProcessId, ParentProcessId, CreationDate, ExecutablePath, CommandLine }
+        Save-ArtifactHogCsv $dest { Get-CimInstance Win32_Process | Select-Object Name, ProcessId, ParentProcessId, CreationDate, ExecutablePath, CommandLine }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Active Connections.csv' -Source 'Get-NetTCPConnection' -RequiresCommand Get-NetTCPConnection -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Active Connections.csv' -Source 'Get-NetTCPConnection' -RequiresCommand Get-NetTCPConnection -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-NetTCPConnection | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess, CreationTime }
+        Save-ArtifactHogCsv $dest { Get-NetTCPConnection | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess, CreationTime }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\DNS Cache.csv' -Source 'Get-DnsClientCache' -RequiresCommand Get-DnsClientCache -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\DNS Cache.csv' -Source 'Get-DnsClientCache' -RequiresCommand Get-DnsClientCache -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-DnsClientCache | Select-Object Entry, Name, Type, Status, Section, TimeToLive, DataLength, Data }
+        Save-ArtifactHogCsv $dest { Get-DnsClientCache | Select-Object Entry, Name, Type, Status, Section, TimeToLive, DataLength, Data }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\ComputerInfo.txt' -Source 'Get-ComputerInfo' -RequiresCommand Get-ComputerInfo -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\ComputerInfo.txt' -Source 'Get-ComputerInfo' -RequiresCommand Get-ComputerInfo -Action {
         param($dest)
         Get-ComputerInfo | Format-List * | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\IPAddresses.csv' -Source 'Get-NetIPAddress' -RequiresCommand Get-NetIPAddress -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\IPAddresses.csv' -Source 'Get-NetIPAddress' -RequiresCommand Get-NetIPAddress -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-NetIPAddress | Select-Object InterfaceAlias, InterfaceIndex, AddressFamily, IPAddress, PrefixLength, AddressState, PrefixOrigin, SuffixOrigin }
+        Save-ArtifactHogCsv $dest { Get-NetIPAddress | Select-Object InterfaceAlias, InterfaceIndex, AddressFamily, IPAddress, PrefixLength, AddressState, PrefixOrigin, SuffixOrigin }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Network Configuration.txt' -Source 'Get-NetIPConfiguration' -RequiresCommand Get-NetIPConfiguration -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Network Configuration.txt' -Source 'Get-NetIPConfiguration' -RequiresCommand Get-NetIPConfiguration -Action {
         param($dest)
         Get-NetIPConfiguration -Detailed | Format-List * | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Firewall Rules.csv' -Source 'Get-NetFirewallRule' -RequiresCommand Get-NetFirewallRule -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Firewall Rules.csv' -Source 'Get-NetFirewallRule' -RequiresCommand Get-NetFirewallRule -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-NetFirewallRule | Select-Object Name, DisplayName, Enabled, Profile, Direction, Action, PolicyStoreSource, PolicyStoreSourceType }
+        Save-ArtifactHogCsv $dest { Get-NetFirewallRule | Select-Object Name, DisplayName, Enabled, Profile, Direction, Action, PolicyStoreSource, PolicyStoreSourceType }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Services.csv' -Source 'Win32_Service' -RequiresCommand Get-CimInstance -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Services.csv' -Source 'Win32_Service' -RequiresCommand Get-CimInstance -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-CimInstance Win32_Service | Select-Object Name, DisplayName, State, StartMode, ProcessId, PathName, StartName }
+        Save-ArtifactHogCsv $dest { Get-CimInstance Win32_Service | Select-Object Name, DisplayName, State, StartMode, ProcessId, PathName, StartName }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Network Shares.csv' -Source 'HKCU Explorer MountPoints2' -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Network Shares.csv' -Source 'HKCU Explorer MountPoints2' -Action {
         param($dest)
         $mounts = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2'
         if (Test-Path -LiteralPath $mounts) {
-            Save-OdinCsv $dest { Get-ChildItem -LiteralPath $mounts | Select-Object Name, PSChildName }
+            Save-ArtifactHogCsv $dest { Get-ChildItem -LiteralPath $mounts | Select-Object Name, PSChildName }
         }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\SMB Shares.csv' -Source 'Get-SmbShare' -RequiresCommand Get-SmbShare -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\SMB Shares.csv' -Source 'Get-SmbShare' -RequiresCommand Get-SmbShare -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-SmbShare | Select-Object Name, Path, Description, ScopeName, ShareState, Special }
+        Save-ArtifactHogCsv $dest { Get-SmbShare | Select-Object Name, Path, Description, ScopeName, ShareState, Special }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Installed Programs.csv' -Source 'Uninstall registry' -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Installed Programs.csv' -Source 'Uninstall registry' -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-OdinInstalledSoftware }
+        Save-ArtifactHogCsv $dest { Get-ArtifactHogInstalledSoftware }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Recently Installed Software.csv' -Source 'Application / MsiInstaller 1033 (last 30 days)' -RequiresCommand Get-WinEvent -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Recently Installed Software.csv' -Source 'Application / MsiInstaller 1033 (last 30 days)' -RequiresCommand Get-WinEvent -Action {
         param($dest)
-        Save-OdinCsv $dest {
+        Save-ArtifactHogCsv $dest {
             try {
                 Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName='MsiInstaller'; Id=1033; StartTime=(Get-Date).AddDays(-30) } -ErrorAction Stop |
                     Select-Object @{Name='TimeCreatedUtc'; Expression={$_.TimeCreated.ToUniversalTime().ToString('o')}}, Id, RecordId, ProviderName, Message
@@ -313,7 +313,7 @@ function Invoke-OdinCollection {
             }
         }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Scheduled Tasks.json' -Source 'Get-ScheduledTask' -RequiresCommand Get-ScheduledTask -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Scheduled Tasks.json' -Source 'Get-ScheduledTask' -RequiresCommand Get-ScheduledTask -Action {
         param($dest)
         $tasks = @(Get-ScheduledTask | ForEach-Object {
             [pscustomobject]@{
@@ -324,24 +324,24 @@ function Invoke-OdinCollection {
                 Principal = $_.Principal | Select-Object UserId, GroupId, LogonType, RunLevel
             }
         })
-        Save-OdinJson -Destination $dest -Data $tasks
+        Save-ArtifactHogJson -Destination $dest -Data $tasks
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Local Users.csv' -Source 'Get-LocalUser' -RequiresCommand Get-LocalUser -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Local Users.csv' -Source 'Get-LocalUser' -RequiresCommand Get-LocalUser -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-LocalUser | Select-Object Name, Enabled, SID, Description, LastLogon, PasswordLastSet }
+        Save-ArtifactHogCsv $dest { Get-LocalUser | Select-Object Name, Enabled, SID, Description, LastLogon, PasswordLastSet }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Administrator Users.csv' -Source 'Built-in Administrators SID S-1-5-32-544' -RequiresCommand Get-LocalGroupMember -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Administrator Users.csv' -Source 'Built-in Administrators SID S-1-5-32-544' -RequiresCommand Get-LocalGroupMember -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]'S-1-5-32-544') | Select-Object Name, SID, ObjectClass, PrincipalSource }
+        Save-ArtifactHogCsv $dest { Get-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]'S-1-5-32-544') | Select-Object Name, SID, ObjectClass, PrincipalSource }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'System Information\Open Sessions.txt' -Source 'qwinsta' -RequiresCommand 'qwinsta.exe' -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Open Sessions.txt' -Source 'qwinsta' -RequiresCommand 'qwinsta.exe' -Action {
         param($dest)
         & qwinsta.exe /server:localhost | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
         if ($LASTEXITCODE -ne 0) { throw "qwinsta exit code: $LASTEXITCODE" }
     }))
-    $results.Add((Invoke-OdinArtifact $root 'Connected Devices\ConnectedDevices.csv' -Source 'Get-PnpDevice' -RequiresCommand Get-PnpDevice -Action {
+    $results.Add((Invoke-ArtifactHogArtifact $root 'Connected Devices\ConnectedDevices.csv' -Source 'Get-PnpDevice' -RequiresCommand Get-PnpDevice -Action {
         param($dest)
-        Save-OdinCsv $dest { Get-PnpDevice | Select-Object Status, Class, FriendlyName, InstanceId, Problem }
+        Save-ArtifactHogCsv $dest { Get-PnpDevice | Select-Object Status, Class, FriendlyName, InstanceId, Problem }
     }))
 
     $channels = @('Application', 'Security', 'System', 'Microsoft-Windows-Sysmon/Operational', 'Microsoft-Windows-TaskScheduler/Operational', 'Microsoft-Windows-PowerShell/Operational')
@@ -358,7 +358,7 @@ function Invoke-OdinCollection {
         $skip = $eventSkip
         if (-not $skip -and -not $listError -and $channel -notin $channelList) { $skip = 'Channel not installed' }
         $name = $channel.Replace('/', '_') + '.evtx'
-        $results.Add((Invoke-OdinArtifact $root (Join-Path 'Event Viewer' $name) -Source $channel -SkipReason $skip -RequiresCommand 'wevtutil.exe' -Action {
+        $results.Add((Invoke-ArtifactHogArtifact $root (Join-Path 'Event Viewer' $name) -Source $channel -SkipReason $skip -RequiresCommand 'wevtutil.exe' -Action {
             param($dest)
             if ($listError) { throw "Cannot enumerate channels: $listError" }
             # Export the channel through the Windows event-log service.
@@ -383,7 +383,7 @@ function Invoke-OdinCollection {
     foreach ($browser in $historyFiles.Keys) {
         $source = $historyFiles[$browser]
         $sourceSkip = if ($browserSkip) { $browserSkip } elseif (-not $source) { 'Current-account profile location unavailable' } else { '' }
-        $results.Add((Invoke-OdinArtifact $root (Join-Path "Browsers\$browser" 'History') -Source $source -SkipReason $sourceSkip -Action {
+        $results.Add((Invoke-ArtifactHogArtifact $root (Join-Path "Browsers\$browser" 'History') -Source $source -SkipReason $sourceSkip -Action {
             param($dest)
             if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $dest -ErrorAction Stop }
         }))
@@ -393,22 +393,22 @@ function Invoke-OdinCollection {
         try {
             $profiles = if (Test-Path -LiteralPath $firefoxRoot -PathType Container) { @(Get-ChildItem -LiteralPath $firefoxRoot -Directory -ErrorAction Stop) } else { @() }
             if (@($profiles).Count -eq 0) {
-                $results.Add((Invoke-OdinArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action {}))
+                $results.Add((Invoke-ArtifactHogArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action {}))
             }
             foreach ($profile in $profiles) {
                 $source = Join-Path $profile.FullName 'places.sqlite'
-                $results.Add((Invoke-OdinArtifact $root (Join-Path "Browsers\Firefox\$($profile.Name)" 'places.sqlite') -Source $source -Action {
+                $results.Add((Invoke-ArtifactHogArtifact $root (Join-Path "Browsers\Firefox\$($profile.Name)" 'places.sqlite') -Source $source -Action {
                     param($dest)
                     if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $dest -ErrorAction Stop }
                 }))
             }
         } catch {
             $profileError = $_.Exception.Message
-            $results.Add((Invoke-OdinArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action { throw $profileError }))
+            $results.Add((Invoke-ArtifactHogArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action { throw $profileError }))
         }
     } else {
         $sourceSkip = if ($browserSkip) { $browserSkip } else { 'Current-account profile location unavailable' }
-        $results.Add((Invoke-OdinArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -SkipReason $sourceSkip -Action {}))
+        $results.Add((Invoke-ArtifactHogArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -SkipReason $sourceSkip -Action {}))
     }
 
     $results | Export-Csv -LiteralPath (Join-Path $root 'acquisition-status.csv') -NoTypeInformation -Encoding UTF8
@@ -426,19 +426,19 @@ function Invoke-OdinCollection {
         ProcessArchitecture = $architecture
         TimeZone = [TimeZoneInfo]::Local.Id
         StartedUtc = $start
-        CollectionEndedUtc = Get-OdinUtc
+        CollectionEndedUtc = Get-ArtifactHogUtc
         ScriptSHA256 = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
         Status = $runStatus
         Outcomes = @($results | Group-Object Status | Select-Object Name, Count)
         BrowserHistoryEnabled = [bool]$BrowserHistory
         EventLogsDisabled = [bool]$NoEventLogs
     }
-    Save-OdinJson -Destination (Join-Path $root 'acquisition.json') -Data $metadata
-    Write-OdinLog -Root $root -Message ('[INFO] Collection ended. Failed collectors: {0}. Sealing evidence.' -f $failures)
+    Save-ArtifactHogJson -Destination (Join-Path $root 'acquisition.json') -Data $metadata
+    Write-ArtifactHogLog -Root $root -Message ('[INFO] Collection ended. Failed collectors: {0}. Sealing evidence.' -f $failures)
     # Never modify files in the evidence directory after hashing.
-    Get-OdinManifest -Root $root | Export-Csv -LiteralPath (Join-Path $root 'manifest.sha256.csv') -NoTypeInformation -Encoding UTF8
+    Get-ArtifactHogManifest -Root $root | Export-Csv -LiteralPath (Join-Path $root 'manifest.sha256.csv') -NoTypeInformation -Encoding UTF8
     if (-not $NoArchive) {
-        $archive = New-OdinArchive -Root $root
+        $archive = New-ArtifactHogArchive -Root $root
         Write-Host "Verified archive: $archive"
         Write-Host "Archive SHA-256: $archive.sha256"
     }
@@ -453,10 +453,10 @@ function Invoke-OdinCollection {
 # Dot-sourcing defines functions for synthetic tests without collecting host data.
 if ($MyInvocation.InvocationName -ne '.') {
     try {
-        exit (Invoke-OdinCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory)
+        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory)
     } catch {
         Write-Error -ErrorRecord $_ -ErrorAction Continue
-        Write-Warning 'ODIN did not complete successfully. Any evidence directory or partial archive has been retained.'
+        Write-Warning 'ArtifactHog did not complete successfully. Any evidence directory or partial archive has been retained.'
         exit 1
     }
 }

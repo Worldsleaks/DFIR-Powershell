@@ -4,7 +4,12 @@ DFIR-*.zip
 DFIR-*.zip.sha256
 DFIR-*.zip.partial
 
-# Linux build outputs
+# Platform build outputs
+/windows/dist/
 /linux/dist/
+/linux/artifacthog-linux-*
+/linux/artifacthog-linux
+
+# Legacy local executables (pre-rebrand)
 /linux/odin-linux-*
 /linux/odin-linux
