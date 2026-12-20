@@ -1,19 +1,21 @@
 name: ODIN Windows validation
-on:
-  push:
-  pull_request:
+on: [push, pull_request]
 permissions:
   contents: read
 jobs:
-  synthetic-tests:
+  windows-powershell:
     runs-on: windows-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
     steps:
       - uses: actions/checkout@v4
-      - name: Parse script and test acquisition integrity
-        shell: ${{ matrix.shell }}
+      - name: Validate Windows PowerShell 5.1
+        shell: powershell
+        run: ./tests/Test-Odin.ps1
+  powershell-7:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate PowerShell 7
+        shell: pwsh
         run: ./tests/Test-Odin.ps1
