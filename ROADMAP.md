@@ -10,4 +10,4 @@ The project advances through independently useful changes and validated release 
 | 2.5 | Document operator custody procedures and privacy controls; independently validate evidence handling and review sensitive artifacts. |
 | 3.0 target | Offline timeline and report generation from already acquired artifacts, versioned normalization and transparent optional ATT&CK categorization; modular collector boundaries and expanded CI. |
 
-The initial candidates are not disk/memory images, completeness guarantees, incident detection engines or production certifications. Do not add a license without the maintainer's explicit choice. Do not manufacture activity, stars or pull requests solely to unlock profile achievements.
+The initial candidates are not disk/memory images, completeness guarantees, incident detection engines or production certifications.
