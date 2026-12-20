@@ -5,6 +5,7 @@
 **Cross-platform DFIR · Live evidence acquisition for Incident Response**
 
 [![Windows CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml)
+[![Verifier CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-verify.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-verify.yml)
 [![Linux CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml)
 
 *Dig deeper. Preserve evidence.*
@@ -56,6 +57,14 @@ sudo ./artifacthog-linux-amd64 --out /mnt/evidence --case-id IR-2026-001
 
 The [Linux guide](linux/README.md) covers distribution support, container scope, resource limits, build instructions and operational caveats. CI packages are downloadable build artifacts (not permanent releases) and expire after 90 days.
 
+## Verify evidence independently
+
+[ArtifactHog Verify](verify/README.md) is a read-only offline CLI for Linux, Windows and macOS analyst workstations. Download the `artifacthog-verify-binaries` package from a successful verifier CI run. It validates the full sealed file manifest, rejects unexpected/nonregular files and unsafe ZIP paths, and compares an externally recorded SHA-256 if provided. Verification never extracts an archive and is not proof of authenticity or acquisition completeness.
+
+```bash
+./artifacthog-verify-linux-amd64 --json /mnt/evidence/DFIR-example.zip
+```
+
 ## Artifact coverage
 
 | Domain | Windows | Linux |
@@ -97,6 +106,8 @@ Hashes support integrity checks, not signatures or a complete chain of custody. 
 
 ```text
 ArtifactHog/
+├── verify/                  # Independent offline verifier
+├── schemas/                 # Versioned evidence contract
 ├── assets/
 │   └── artifacthog-banner.png
 ├── windows/
@@ -116,7 +127,8 @@ ArtifactHog/
 │       └── smoke-container.sh
 ├── .github/workflows/
 │   ├── validate-windows.yml
-│   └── validate-linux.yml
+│   ├── validate-linux.yml
+│   └── validate-verify.yml
 └── README.md
 ```
 
