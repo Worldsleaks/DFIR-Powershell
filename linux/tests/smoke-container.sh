@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Run only against an isolated, unprivileged test container, never the CI host.
+set -euo pipefail
+image="$1"
+binary=$(realpath "$2")
+out=$(mktemp -d)
+trap 'sudo rm -rf -- "$out"' EXIT
+chmod 0777 "$out"
+chmod +x "$binary"
+docker pull "$image"
+set +e
+docker run --rm --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --pids-limit 128 --memory 256m \
+  --user 65534:65534 -v "$binary:/odin:ro" -v "$out:/evidence:rw" \
+  "$image" /odin --out /evidence --case-id CI-SYNTHETIC --skip-logs \
+  --max-artifact-mib 2 --max-total-mib 32 --timeout 5s
+rc=$?
+set -e
+if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+  echo "Acquisition returned fatal status $rc"; exit 1
+fi
+# Check the actual evidence, but do not upload acquired container artifacts.
+sudo python3 - "$out" <<'PY'
+import csv
+import hashlib
+import json
+import pathlib
+import sys
+import zipfile
+
+base = pathlib.Path(sys.argv[1])
+dirs = [p for p in base.glob("DFIR-*") if p.is_dir()]
+assert len(dirs) == 1, dirs
+root = dirs[0]
+assert root.stat().st_mode & 0o777 == 0o700
+meta = json.loads((root / "acquisition.json").read_text())
+assert meta["Platform"] == "Linux"
+assert meta["CaseId"] == "CI-SYNTHETIC"
+assert meta["EffectiveUID"] == 65534
+assert meta["Options"]["SkipLogs"] and not meta["Options"]["IncludeCommandLines"]
+manifest = list(csv.DictReader((root / "manifest.sha256.csv").open()))
+assert manifest
+actual = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+assert actual == {r["Path"] for r in manifest} | {"manifest.sha256.csv"}
+for entry in manifest:
+    p = root / entry["Path"]
+    assert p.stat().st_mode & 0o777 == 0o600
+    assert p.stat().st_size == int(entry["Bytes"])
+    assert hashlib.sha256(p.read_bytes()).hexdigest() == entry["SHA256"]
+processes = [json.loads(line) for line in (root / "system/processes.jsonl").read_text().splitlines()]
+assert processes and all("pid" in p and "command_line" not in p for p in processes)
+statuses = list(csv.DictReader((root / "acquisition-status.csv").open()))
+assert statuses and any(r["Status"] == "Collected" for r in statuses)
+assert any(r["Artifact"] == "logs/journal.txt" and r["Status"] == "Skipped" for r in statuses)
+archive = pathlib.Path(str(root) + ".zip")
+digest = pathlib.Path(str(archive) + ".sha256").read_text().split()[0]
+assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest
+with zipfile.ZipFile(archive) as z:
+    assert z.testzip() is None
+    assert set(z.namelist()) == actual
+    for p in actual:
+        assert hashlib.sha256(z.read(p)).digest() == hashlib.sha256((root / p).read_bytes()).digest()
+print("Container acquisition, manifest and ZIP verified")
+PY

@@ -2,20 +2,40 @@
 
 ![ODIN](https://github.com/Worldsleaks/DFIR-Powershell/assets/99112106/4b630b92-febd-4cfa-ba6f-19ffb160e6db)
 
-**Windows incident-response and live-triage collector** · `2.0.0-rc.1`
+**Cross-platform incident-response and live-triage collectors**
+
+| Platform | Collector | Current version |
+|---|---|---|
+| Windows | [`Odin.ps1`](Odin.ps1) | `2.0.0-rc.1` |
+| Linux | [`odin-linux`](linux/) (static ELF, Go) | `2.1.0-rc.1` |
+
+## Linux
+
+Download the architecture-specific executable and `SHA256SUMS` from the successful [Linux build workflow](https://github.com/Worldsleaks/DFIR-Powershell/actions/workflows/validate-linux.yml), or build from source. Binaries are generated as CI artifacts rather than checked into Git.
+
+```bash
+chmod +x odin-linux-amd64
+./odin-linux-amd64 --version
+sudo ./odin-linux-amd64 --out /mnt/evidence --case-id IR-1234
+```
+
+See the [Linux collector documentation](linux/README.md) for supported distribution families, architecture, acquisition scope, limits, flags and validation. Both collectors use an acquisition-status CSV, per-file SHA-256 manifest and a verified ZIP; Linux additionally records the observed container/namespace scope.
+
+## Windows
+
 
 ODIN acquires selected Windows endpoint artifacts into a local, case-specific evidence directory. It records individual collection outcomes and seals the output with SHA-256 hashes, then creates and verifies a ZIP for authorized offline analysis.
 
 > Release candidate: validate on a representative Windows endpoint before production deployment. Live collection is not a forensic disk image; it changes system activity and does not guarantee a consistent point-in-time snapshot.
 
-## Requirements
+### Requirements
 
 - Windows, preferably a 64-bit elevated PowerShell session.
 - Windows PowerShell 5.1 or PowerShell 7.x. Some Windows-specific cmdlets depend on OS edition, architecture, modules and permissions.
 - Sufficient free space on an approved evidence destination for both the acquisition directory and ZIP.
 - Explicit authorization to collect endpoint and personal information. No external dependencies or automatic uploads.
 
-## Quick start
+### Quick start
 
 ```powershell
 .\Odin.ps1 -OutputPath 'E:\Evidence' -CaseId 'IR-1234'
@@ -31,7 +51,7 @@ For authorized, current-account browser history snapshots only, add `-IncludeBro
 
 ODIN remains a standalone script. In a Defender for Endpoint Live Response session, use the authorized script-library and file-retrieval workflow subject to tenant restrictions; verify available cmdlets, execution-account context, output location, archive size and exit status in a lab first. It does not automatically transmit the resulting evidence.
 
-## Artifact coverage
+### Artifact coverage
 
 | Collector | Output |
 |---|---|
@@ -47,7 +67,7 @@ Event-log export is skipped without elevation or when disabled. Missing modules,
 
 The script deliberately does **not** collect browser password databases, cookies, authentication/session material, browser caches, Outlook cache contents or PowerShell user-history contents. Recursive temp-file listing has also been removed from the default scope. These legacy artifacts can expose confidential information or substantially increase acquisition time/size. Any separately authorized collection requires an appropriate acquisition tool and handling process.
 
-## Evidence integrity and interpretation
+### Evidence integrity and interpretation
 
 Each run creates a new, uniquely named directory:
 
@@ -80,7 +100,7 @@ Get-Content -LiteralPath 'E:\Evidence\<run>.zip.sha256'
 
 The hashes are integrity checks, not digital signatures or proof of chain of custody. Record the acquisition operator, timestamp, case, transport and hash externally; restrict access to evidence and store it on a protected destination. ZIP compression does not encrypt the contents.
 
-### Exit codes
+#### Exit codes
 
 | Code | Meaning |
 |---|---|
@@ -88,7 +108,7 @@ The hashes are integrity checks, not digital signatures or proof of chain of cus
 | 1 | Acquisition setup, manifest, archive or another fatal operation failed |
 | 2 | Run finished but one or more collectors failed; partial evidence retained |
 
-## Validation and known limitations
+### Validation and known limitations
 
 Run the dependency-free synthetic tests without collecting host artifacts:
 
@@ -105,7 +125,7 @@ GitHub Actions runs the parser and synthetic tests on Windows PowerShell 5.1 and
 
 Microsoft documentation: [MSI provider side effects](https://learn.microsoft.com/en-us/troubleshoot/windows-server/admin-development/windows-installer-reconfigured-all-applications), [Windows event-log tools](https://learn.microsoft.com/en-us/windows/win32/wes/windows-event-log-tools), [Compress-Archive limitations](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.archive/compress-archive).
 
-## Migration from 1.0
+### Migration from 1.0
 
 This release candidate changes output names and formats. Existing ingestion scripts that expect formatted TXT or the old daily directory name must be updated. No existing evidence is migrated or removed automatically. The CLI remains a single script, with optional parameters.
 
