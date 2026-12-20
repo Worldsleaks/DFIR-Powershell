@@ -1,0 +1,110 @@
+name: ArtifactHog release candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/workflows/validate-*.yml'
+      - 'scripts/package-release.py'
+      - 'scripts/test_package_release.py'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release candidate tag (vX.Y.Z-rc.N)'
+        required: true
+        default: 'v2.2.0-rc.1'
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: artifacthog-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows:
+    uses: ./.github/workflows/validate-windows.yml
+  linux:
+    uses: ./.github/workflows/validate-linux.yml
+  verifier:
+    uses: ./.github/workflows/validate-verify.yml
+  assemble:
+    needs: [windows, linux, verifier]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag || 'v2.2.0-rc.1' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+      - name: Test release packaging
+        run: python3 -m unittest discover -s scripts -v
+      - name: Validate release version
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          tag = os.environ["TAG"]
+          if not re.fullmatch(r"v\d+\.\d+\.\d+-rc\.\d+", tag):
+              raise SystemExit("Only release candidate tags are permitted")
+          source = pathlib.Path("verify/main.go").read_text()
+          match = re.search(r'\bversion\s*=\s*"([^"]+)"', source)
+          if not match or "v" + match[1] != tag:
+              raise SystemExit("Tag must match the verifier/suite version")
+          PY
+      - name: Assemble verified downloads and SBOM
+        run: |
+          python3 scripts/package-release.py packages release --tag "$TAG" --commit "$GITHUB_SHA" --include-sbom
+          (cd release && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacthog-release-candidate
+          path: release/
+          if-no-files-found: error
+          retention-days: 90
+  publish:
+    needs: assemble
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: artifacthog-release-candidate
+          path: release
+      - name: Check distribution checksums
+        run: (cd release && sha256sum -c SHA256SUMS)
+      - name: Attest the validated release assets
+        uses: actions/attest@v4
+        with:
+          subject-path: 'release/*'
+      - name: Publish prerelease without overwriting existing tags or releases
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+          set +e
+          git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null
+          tag_rc=$?
+          set -e
+          if [[ "$tag_rc" -ne 2 ]]; then
+            echo "Tag already exists or could not be checked; refusing publication"; exit 1
+          fi
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+            --title "ArtifactHog $TAG" \
+            --notes "Release candidate: validated CI builds of Windows collector, Linux collector and offline verifier. See README and release inventory for component versions and scope. No enterprise certification. SHA-256 checksums, scoped CycloneDX SBOM and GitHub build provenance included. Verify before use on authorized systems."
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

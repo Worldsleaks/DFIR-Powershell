@@ -14,6 +14,10 @@ ArtifactHog is an independent, cross-platform collection toolkit for digital for
 
 Windows and Linux are first-class, independently maintained collectors. Select the appropriate platform; neither requires the other.
 
+## Releases
+
+The suite release-candidate pipeline prepares permanent downloadable packages after all collector and verifier validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+
 ## Choose a collector
 
 | | Windows | Linux |
