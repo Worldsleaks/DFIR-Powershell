@@ -88,6 +88,16 @@ try {
         [IO.Directory]::Delete($junction)
     }
     Assert-ArtifactHogTest (Test-Path -LiteralPath $outsideFile -PathType Leaf) 'Junction target must remain untouched.'
+    $quickPolicy=New-ArtifactHogPolicy -Profile Quick
+    Assert-ArtifactHogTest ($quickPolicy.MaxTotal -eq 64MB -and $quickPolicy.Duration -eq 120) 'Quick defaults incorrect.'
+    $stopFlag=Join-Path $testRoot 'stop-operator'
+    Set-Content -LiteralPath $stopFlag -Value 'stop'
+    $stopPolicy=New-ArtifactHogPolicy -Profile Standard -CancelFile $stopFlag
+    $stopped=Invoke-ArtifactHogArtifact -Root $two -RelativePath 'stopped.txt' -Policy $stopPolicy -Action { throw 'must not run' }
+    Assert-ArtifactHogTest ($stopped.Status -eq 'Partial' -and -not (Test-Path -LiteralPath (Join-Path $two 'stopped.txt'))) 'Cancel must stop collector.'
+    $budget=New-ArtifactHogPolicy -Total 1 -Artifact 1
+    $over=Invoke-ArtifactHogArtifact -Root $two -RelativePath 'big.txt' -Policy $budget -Action { param($p) [IO.File]::WriteAllBytes($p,(New-Object byte[] (1MB+1))) }
+    Assert-ArtifactHogTest ($over.Status -eq 'Partial' -and $budget.StopReason -and (Test-Path -LiteralPath (Join-Path $two 'big.txt'))) 'Oversized evidence must be retained and stop later collectors.'
     Write-Host 'All ArtifactHog synthetic checks passed.'
 } finally {
     # Only the test-owned GUID directory is deleted.

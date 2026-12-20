@@ -28,6 +28,7 @@ type artifactResult struct {
 
 type collector struct {
 	root string
+	ctx context.Context
 	cfg config
 	log io.Writer
 	logErr error
@@ -48,15 +49,18 @@ func (c *collector) result(r artifactResult) {
 }
 
 func (c *collector) skip(name,source,status,detail string) {
+	if c.ctx!=nil && c.ctx.Err()!=nil {status="Partial";detail=joinDetail(detail,c.ctx.Err().Error())}
 	c.result(artifactResult{Artifact:name,Source:source,Status:status,Detail:detail,StartedUtc:utc()})
 }
 
 type cappedWriter struct {
 	w io.Writer
+	ctx context.Context
 	max, n int64
 	truncated bool
 }
 func (w *cappedWriter) Write(p []byte)(int,error){
+	if w.ctx!=nil && w.ctx.Err()!=nil {return 0,w.ctx.Err()}
 	if int64(len(p)) > w.max-w.n {
 		w.truncated=true
 		allowed := int(w.max-w.n)
@@ -75,6 +79,7 @@ type acquireFn func(io.Writer)(string,error)
 
 func (c *collector) capture(name,source string,fn acquireFn) {
 	r:=artifactResult{Artifact:name,Source:source,StartedUtc:utc(),Status:"Failed"}
+	if c.ctx!=nil && c.ctx.Err()!=nil {c.skip(name,source,"Partial",c.ctx.Err().Error());return}
 	if !filepath.IsLocal(name) || filepath.Clean(name)!=name {
 		r.Detail="invalid internal evidence path"; c.result(r); return
 	}
@@ -90,8 +95,9 @@ func (c *collector) capture(name,source string,fn acquireFn) {
 	}
 	f,err:=createPrivate(path)
 	if err!=nil { r.Detail=err.Error(); c.result(r); return }
-	w:=&cappedWriter{w:f,max:limit}
+	w:=&cappedWriter{w:f,max:limit,ctx:c.ctx}
 	detail,acqErr:=fn(w)
+	if c.ctx!=nil && c.ctx.Err()!=nil {acqErr=errors.Join(errIncomplete,c.ctx.Err(),acqErr)}
 	syncErr:=f.Sync()
 	closeErr:=f.Close()
 	r.Bytes=w.n
@@ -203,7 +209,8 @@ func (c *collector) command(name,tool string,args ...string){
 	source:=strings.Join(append([]string{tool},args...)," ")
 	if path=="" { c.skip(name,source,"Unavailable","command not found in system directories"); return }
 	c.capture(name,source,func(w io.Writer)(string,error){
-		ctx,cancel:=context.WithTimeout(context.Background(),c.cfg.Timeout)
+		parent:=c.ctx;if parent==nil {parent=context.Background()}
+		ctx,cancel:=context.WithTimeout(parent,c.cfg.Timeout)
 		defer cancel()
 		cmd:=exec.CommandContext(ctx,path,args...)
 		cmd.Env=[]string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin","LANG=C","LC_ALL=C","SYSTEMD_PAGER=cat","SYSTEMD_COLORS=0","SYSTEMD_PAGERSECURE=1","HOME=/","PAGER=cat"}

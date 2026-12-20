@@ -2,12 +2,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -16,14 +18,14 @@ import (
 	"time"
 )
 
-const version = "2.1.0-rc.2"
+const version = "2.4.0-rc.1"
 const mib int64 = 1024 * 1024
 
 type config struct {
-	Output, CaseID string
+	Output, CaseID, Profile string
 	SkipArchive, SkipLogs, CommandLines bool
 	MaxArtifact, MaxTotal, LogTail int64
-	Timeout time.Duration
+	Timeout, MaxDuration time.Duration
 	LogHours, JournalLines, MaxProcesses int
 }
 
@@ -33,6 +35,8 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	f.SetOutput(out)
 	f.StringVar(&c.Output, "out", ".", "approved evidence destination")
 	f.StringVar(&c.CaseID, "case-id", "", "case identifier (metadata only)")
+	f.StringVar(&c.Profile,"profile","standard","quick, standard, or deep (sensitive options remain explicit)")
+	f.DurationVar(&c.MaxDuration,"max-duration",10*time.Minute,"collection time budget; sealing is excluded")
 	f.BoolVar(&c.SkipArchive, "skip-archive", false, "retain sealed directory without ZIP")
 	f.BoolVar(&c.SkipLogs, "skip-logs", false, "skip journal, classic logs and kernel log")
 	f.BoolVar(&c.CommandLines, "include-command-lines", false, "opt in to process command lines (may expose sensitive arguments)")
@@ -47,6 +51,33 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	if err := f.Parse(args); err != nil { return c, false, err }
 	if *v { return c, true, nil }
 	if f.NArg() != 0 { return c, false, errors.New("unexpected positional argument") }
+	c.Profile=strings.ToLower(c.Profile)
+	explicit:=map[string]bool{}
+	f.Visit(func(x *flag.Flag){explicit[x.Name]=true})
+	switch c.Profile {
+	case "quick":
+		if !explicit["skip-logs"] {c.SkipLogs=true}
+		if !explicit["max-artifact-mib"] {*a=4}
+		if !explicit["max-total-mib"] {*t=64}
+		if !explicit["log-tail-mib"] {*l=1}
+		if !explicit["timeout"] {c.Timeout=5*time.Second}
+		if !explicit["max-duration"] {c.MaxDuration=2*time.Minute}
+		if !explicit["log-hours"] {c.LogHours=12}
+		if !explicit["journal-lines"] {c.JournalLines=2000}
+		if !explicit["max-processes"] {c.MaxProcesses=5000}
+	case "standard":
+	case "deep":
+		if !explicit["max-artifact-mib"] {*a=64}
+		if !explicit["max-total-mib"] {*t=1024}
+		if !explicit["log-tail-mib"] {*l=16}
+		if !explicit["timeout"] {c.Timeout=30*time.Second}
+		if !explicit["max-duration"] {c.MaxDuration=30*time.Minute}
+		if !explicit["log-hours"] {c.LogHours=168}
+		if !explicit["journal-lines"] {c.JournalLines=50000}
+		if !explicit["max-processes"] {c.MaxProcesses=50000}
+	default: return c,false,errors.New("invalid profile; use quick, standard or deep")
+	}
+	if c.MaxDuration < time.Second || c.MaxDuration > 24*time.Hour {return c,false,errors.New("invalid collection time budget")}
 	if c.Output == "" || len(c.CaseID) > 256 || *a < 1 || *a > 1024 ||
 		*t < 1 || *t > 32768 || *l < 1 || *l > 1024 ||
 		c.Timeout < time.Second || c.Timeout > 2*time.Minute ||
@@ -93,7 +124,9 @@ func main() {
 	if errors.Is(err, flag.ErrHelp) { return }
 	if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 	if showVersion { fmt.Printf("ArtifactHog Linux %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH); return }
-	code, err := run(cfg)
+	ctx, stop := signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
+	defer stop()
+	code, err := run(ctx,cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ArtifactHog:", err)
 		fmt.Fprintln(os.Stderr, "Any evidence directory and partial archive have been retained.")
@@ -102,7 +135,7 @@ func main() {
 	os.Exit(code)
 }
 
-func run(cfg config) (int, error) {
+func run(parent context.Context,cfg config) (int, error) {
 	host, _ := os.Hostname()
 	root, err := newRunDir(cfg.Output, host)
 	if err != nil { return 1, err }
@@ -111,7 +144,9 @@ func run(cfg config) (int, error) {
 	log, err := createPrivate(filepath.Join(root, "ArtifactHog.log"))
 	if err != nil { return 1, err }
 	defer log.Close()
-	c := collector{root: root, cfg: cfg, log: log}
+	ctx, cancel:=context.WithTimeout(parent,cfg.MaxDuration)
+	defer cancel()
+	c := collector{root: root, cfg: cfg, log: log, ctx:ctx}
 	c.note("Started local live acquisition; euid="+fmt.Sprint(os.Geteuid()))
 	var disk syscall.Statfs_t
 	if syscall.Statfs(root,&disk)==nil {
@@ -121,6 +156,7 @@ func run(cfg config) (int, error) {
 		if free<needed { fmt.Fprintln(os.Stderr,"Warning: free space is below the configured maximum; acquisition may be incomplete.") }
 	}
 	collectAll(&c)
+	if ctx.Err()!=nil {c.skip("acquisition-control","operator signal or deadline","Partial",ctx.Err().Error())}
 	if c.logErr != nil { return 1, fmt.Errorf("acquisition log: %w", c.logErr) }
 	if err := writeStatuses(root, c.results); err != nil { return 1, err }
 	counts := make(map[string]int)
@@ -151,9 +187,9 @@ func run(cfg config) (int, error) {
 		"KernelRelease": kernelRelease, "Distribution": distroInfo(),
 		"TimeZone": zone, "UTCOffsetSeconds": offset, "StartedUtc": start,
 		"CollectionEndedUtc": utc(), "BinarySHA256": binaryHash, "BinaryHashError": binaryHashError,
-		"Status": status, "Outcomes": counts, "ObservedScope": namespaceInfo(),
+		"Status": status, "Outcomes": counts, "Profile":cfg.Profile, "CollectionCancelled":ctx.Err()!=nil, "ObservedScope": namespaceInfo(),
 		"Limits": map[string]any{"MaxArtifactBytes": cfg.MaxArtifact, "MaxTotalBytes": cfg.MaxTotal,
-			"LogTailBytes": cfg.LogTail, "CommandTimeout": cfg.Timeout.String(), "LogHours": cfg.LogHours,
+			"LogTailBytes": cfg.LogTail, "CollectionDuration":cfg.MaxDuration.String(), "CommandTimeout": cfg.Timeout.String(), "LogHours": cfg.LogHours,
 			"JournalLines": cfg.JournalLines, "MaxProcesses": cfg.MaxProcesses},
 		"Options": map[string]bool{"SkipLogs":cfg.SkipLogs, "SkipArchive":cfg.SkipArchive,
 			"IncludeCommandLines":cfg.CommandLines},

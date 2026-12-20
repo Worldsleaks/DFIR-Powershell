@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.0.0-rc.1).
+    ArtifactHog - Windows DFIR triage collector (2.4.0-rc.1).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -26,8 +26,41 @@ param(
     [ValidateLength(0, 256)][string]$CaseId = '',
     [switch]$SkipArchive,
     [switch]$SkipEventLogs,
-    [switch]$IncludeBrowserHistory
+    [switch]$IncludeBrowserHistory,
+    [ValidateSet('Quick','Standard','Deep')][string]$Profile = 'Standard',
+    [ValidateRange(0,32768)][int]$MaxTotalMiB = 0,
+    [ValidateRange(0,4096)][int]$MaxArtifactMiB = 0,
+    [ValidateRange(0,86400)][int]$MaxDurationSeconds = 0,
+    [ValidateRange(0,720)][int]$EventLogHours = 0,
+    [string]$CancelFile = '',
+    [switch]$IncludeCommandLines
 )
+
+function New-ArtifactHogPolicy {
+    param([string]$Profile='Standard',[int]$Total=0,[int]$Artifact=0,[int]$Duration=0,[int]$Hours=0,[string]$CancelFile='')
+    $defaults = switch ($Profile) {
+        Quick { @(64,16,120,12) }
+        Standard { @(512,128,600,48) }
+        Deep { @(2048,512,1800,168) }
+        default { throw 'Unknown profile.' }
+    }
+    if ($Total -eq 0) { $Total=$defaults[0] }
+    if ($Artifact -eq 0) { $Artifact=$defaults[1] }
+    if ($Duration -eq 0) { $Duration=$defaults[2] }
+    if ($Hours -eq 0) { $Hours=$defaults[3] }
+    if ($Total -lt 1 -or $Artifact -lt 1 -or $Duration -lt 1 -or $Hours -lt 1) { throw 'Invalid policy limit.' }
+    return @{Profile=$Profile;MaxTotal=[long]$Total*1MB;MaxArtifact=[long]$Artifact*1MB;Duration=$Duration;Hours=$Hours;CancelFile=$CancelFile;Bytes=[long]0;StopReason='';Clock=[Diagnostics.Stopwatch]::StartNew()}
+}
+
+function Get-ArtifactHogStopReason {
+    param([hashtable]$Policy)
+    if (-not $Policy) { return '' }
+    if ($Policy.StopReason) { return $Policy.StopReason }
+    if ($Policy.CancelFile -and (Test-Path -LiteralPath $Policy.CancelFile)) { $Policy.StopReason='Operator cancellation requested' }
+    elseif ($Policy.Clock.Elapsed.TotalSeconds -ge $Policy.Duration) { $Policy.StopReason='Collection time budget reached' }
+    elseif ($Policy.Bytes -ge $Policy.MaxTotal) { $Policy.StopReason='Collection byte budget reached' }
+    return $Policy.StopReason
+}
 
 function Get-ArtifactHogUtc {
     [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
@@ -71,7 +104,8 @@ function Invoke-ArtifactHogArtifact {
         [scriptblock]$Action,
         [string[]]$RequiresCommand = @(),
         [string]$SkipReason = '',
-        [string]$Source = ''
+        [string]$Source = '',
+        [hashtable]$Policy
     )
     $started = Get-ArtifactHogUtc
     $destination = Join-Path $Root $RelativePath
@@ -81,7 +115,10 @@ function Invoke-ArtifactHogArtifact {
     $ErrorActionPreference = 'Stop'
     try {
         $missing = @($RequiresCommand | Where-Object { -not (Get-Command -Name $_ -ErrorAction SilentlyContinue) })
-        if ($SkipReason) {
+        $stop = Get-ArtifactHogStopReason -Policy $Policy
+        if ($stop) {
+            $status='Partial'; $detail=$stop
+        } elseif ($SkipReason) {
             $status = 'Skipped'
             $detail = $SkipReason
         } elseif ($missing.Count -gt 0) {
@@ -103,6 +140,14 @@ function Invoke-ArtifactHogArtifact {
         # A partial output, if present, is retained and included in the manifest.
         if (Test-Path -LiteralPath $destination -PathType Leaf) {
             $size = (Get-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue).Length
+        }
+    }
+    if ($Policy -and $null -ne $size) {
+        $Policy.Bytes += [long]$size
+        if ($size -gt $Policy.MaxArtifact -or $Policy.Bytes -gt $Policy.MaxTotal) {
+            $Policy.StopReason='Output exceeded configured byte target; retained intact'
+            if ($status -ne 'Failed') { $status='Partial' }
+            $detail=($detail + '; ' + $Policy.StopReason).Trim([char[]]@(';',' '))
         }
     }
     $ended = Get-ArtifactHogUtc
@@ -272,9 +317,13 @@ function Invoke-ArtifactHogCollection {
         [string]$Identifier,
         [switch]$NoArchive,
         [switch]$NoEventLogs,
-        [switch]$BrowserHistory
+        [switch]$BrowserHistory,
+        [switch]$CommandLines,
+        [hashtable]$Policy
     )
     $ErrorActionPreference = 'Stop'
+    if (-not $Policy) { $Policy=New-ArtifactHogPolicy }
+    if ($Policy.Profile -eq 'Quick') { $NoEventLogs=$true }
     if ($env:OS -ne 'Windows_NT') { throw 'ArtifactHog requires Windows.' }
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -286,54 +335,56 @@ function Invoke-ArtifactHogCollection {
     $results = [Collections.Generic.List[object]]::new()
 
     # Start with volatile system/network state. Each collector is isolated.
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Processes.csv' -Source 'Win32_Process' -RequiresCommand Get-CimInstance -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Processes.csv' -Source 'Win32_Process' -RequiresCommand Get-CimInstance -Action {
         param($dest)
-        Save-ArtifactHogCsv $dest { Get-CimInstance Win32_Process | Select-Object Name, ProcessId, ParentProcessId, CreationDate, ExecutablePath, CommandLine }
+        $fields=@('Name','ProcessId','ParentProcessId','CreationDate','ExecutablePath')
+        if ($CommandLines) { $fields += 'CommandLine' }
+        Save-ArtifactHogCsv $dest { Get-CimInstance Win32_Process | Select-Object -Property $fields }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Active Connections.csv' -Source 'Get-NetTCPConnection' -RequiresCommand Get-NetTCPConnection -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Active Connections.csv' -Source 'Get-NetTCPConnection' -RequiresCommand Get-NetTCPConnection -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-NetTCPConnection | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess, CreationTime }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\DNS Cache.csv' -Source 'Get-DnsClientCache' -RequiresCommand Get-DnsClientCache -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\DNS Cache.csv' -Source 'Get-DnsClientCache' -RequiresCommand Get-DnsClientCache -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-DnsClientCache | Select-Object Entry, Name, Type, Status, Section, TimeToLive, DataLength, Data }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\ComputerInfo.txt' -Source 'Get-ComputerInfo' -RequiresCommand Get-ComputerInfo -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\ComputerInfo.txt' -Source 'Get-ComputerInfo' -RequiresCommand Get-ComputerInfo -Action {
         param($dest)
         Get-ComputerInfo | Format-List * | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\IPAddresses.csv' -Source 'Get-NetIPAddress' -RequiresCommand Get-NetIPAddress -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\IPAddresses.csv' -Source 'Get-NetIPAddress' -RequiresCommand Get-NetIPAddress -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-NetIPAddress | Select-Object InterfaceAlias, InterfaceIndex, AddressFamily, IPAddress, PrefixLength, AddressState, PrefixOrigin, SuffixOrigin }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Network Configuration.txt' -Source 'Get-NetIPConfiguration' -RequiresCommand Get-NetIPConfiguration -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Network Configuration.txt' -Source 'Get-NetIPConfiguration' -RequiresCommand Get-NetIPConfiguration -Action {
         param($dest)
         Get-NetIPConfiguration -Detailed | Format-List * | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Firewall Rules.csv' -Source 'Get-NetFirewallRule' -RequiresCommand Get-NetFirewallRule -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Firewall Rules.csv' -Source 'Get-NetFirewallRule' -RequiresCommand Get-NetFirewallRule -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-NetFirewallRule | Select-Object Name, DisplayName, Enabled, Profile, Direction, Action, PolicyStoreSource, PolicyStoreSourceType }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Services.csv' -Source 'Win32_Service' -RequiresCommand Get-CimInstance -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Services.csv' -Source 'Win32_Service' -RequiresCommand Get-CimInstance -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-CimInstance Win32_Service | Select-Object Name, DisplayName, State, StartMode, ProcessId, PathName, StartName }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Network Shares.csv' -Source 'HKCU Explorer MountPoints2' -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Network Shares.csv' -Source 'HKCU Explorer MountPoints2' -Action {
         param($dest)
         $mounts = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2'
         if (Test-Path -LiteralPath $mounts) {
             Save-ArtifactHogCsv $dest { Get-ChildItem -LiteralPath $mounts | Select-Object Name, PSChildName }
         }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\SMB Shares.csv' -Source 'Get-SmbShare' -RequiresCommand Get-SmbShare -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\SMB Shares.csv' -Source 'Get-SmbShare' -RequiresCommand Get-SmbShare -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-SmbShare | Select-Object Name, Path, Description, ScopeName, ShareState, Special }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Installed Programs.csv' -Source 'Uninstall registry' -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Installed Programs.csv' -Source 'Uninstall registry' -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-ArtifactHogInstalledSoftware }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Recently Installed Software.csv' -Source 'Application / MsiInstaller 1033 (last 30 days)' -RequiresCommand Get-WinEvent -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Recently Installed Software.csv' -Source 'Application / MsiInstaller 1033 (last 30 days)' -RequiresCommand Get-WinEvent -Action {
         param($dest)
         Save-ArtifactHogCsv $dest {
             try {
@@ -344,7 +395,7 @@ function Invoke-ArtifactHogCollection {
             }
         }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Scheduled Tasks.json' -Source 'Get-ScheduledTask' -RequiresCommand Get-ScheduledTask -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Scheduled Tasks.json' -Source 'Get-ScheduledTask' -RequiresCommand Get-ScheduledTask -Action {
         param($dest)
         $tasks = @(Get-ScheduledTask | ForEach-Object {
             [pscustomobject]@{
@@ -357,20 +408,20 @@ function Invoke-ArtifactHogCollection {
         })
         Save-ArtifactHogJson -Destination $dest -Data $tasks
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Local Users.csv' -Source 'Get-LocalUser' -RequiresCommand Get-LocalUser -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Local Users.csv' -Source 'Get-LocalUser' -RequiresCommand Get-LocalUser -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-LocalUser | Select-Object Name, Enabled, SID, Description, LastLogon, PasswordLastSet }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Administrator Users.csv' -Source 'Built-in Administrators SID S-1-5-32-544' -RequiresCommand Get-LocalGroupMember -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Administrator Users.csv' -Source 'Built-in Administrators SID S-1-5-32-544' -RequiresCommand Get-LocalGroupMember -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-LocalGroupMember -SID ([Security.Principal.SecurityIdentifier]'S-1-5-32-544') | Select-Object Name, SID, ObjectClass, PrincipalSource }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'System Information\Open Sessions.txt' -Source 'qwinsta' -RequiresCommand 'qwinsta.exe' -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Open Sessions.txt' -Source 'qwinsta' -RequiresCommand 'qwinsta.exe' -Action {
         param($dest)
         & qwinsta.exe /server:localhost | Out-File -LiteralPath $dest -Encoding UTF8 -Width 4096
         if ($LASTEXITCODE -ne 0) { throw "qwinsta exit code: $LASTEXITCODE" }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact $root 'Connected Devices\ConnectedDevices.csv' -Source 'Get-PnpDevice' -RequiresCommand Get-PnpDevice -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'Connected Devices\ConnectedDevices.csv' -Source 'Get-PnpDevice' -RequiresCommand Get-PnpDevice -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-PnpDevice | Select-Object Status, Class, FriendlyName, InstanceId, Problem }
     }))
@@ -389,11 +440,13 @@ function Invoke-ArtifactHogCollection {
         $skip = $eventSkip
         if (-not $skip -and -not $listError -and $channel -notin $channelList) { $skip = 'Channel not installed' }
         $name = $channel.Replace('/', '_') + '.evtx'
-        $results.Add((Invoke-ArtifactHogArtifact $root (Join-Path 'Event Viewer' $name) -Source $channel -SkipReason $skip -RequiresCommand 'wevtutil.exe' -Action {
+        $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path 'Event Viewer' $name) -Source $channel -SkipReason $skip -RequiresCommand 'wevtutil.exe' -Action {
             param($dest)
             if ($listError) { throw "Cannot enumerate channels: $listError" }
             # Export the channel through the Windows event-log service.
-            & wevtutil.exe epl $channel $dest '/ow:false'
+            $windowMs=[long]$Policy.Hours*3600000
+            $query="*[System[TimeCreated[timediff(@SystemTime) <= $windowMs]]]"
+            & wevtutil.exe epl $channel $dest '/ow:false' "/q:$query"
             if ($LASTEXITCODE -ne 0) { throw "wevtutil epl exit code: $LASTEXITCODE" }
             if (-not (Test-Path -LiteralPath $dest -PathType Leaf)) { throw 'EVTX export did not create an output file.' }
         }))
@@ -414,7 +467,7 @@ function Invoke-ArtifactHogCollection {
     foreach ($browser in $historyFiles.Keys) {
         $source = $historyFiles[$browser]
         $sourceSkip = if ($browserSkip) { $browserSkip } elseif (-not $source) { 'Current-account profile location unavailable' } else { '' }
-        $results.Add((Invoke-ArtifactHogArtifact $root (Join-Path "Browsers\$browser" 'History') -Source $source -SkipReason $sourceSkip -Action {
+        $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path "Browsers\$browser" 'History') -Source $source -SkipReason $sourceSkip -Action {
             param($dest)
             if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $dest -ErrorAction Stop }
         }))
@@ -424,30 +477,35 @@ function Invoke-ArtifactHogCollection {
         try {
             $profiles = if (Test-Path -LiteralPath $firefoxRoot -PathType Container) { @(Get-ChildItem -LiteralPath $firefoxRoot -Directory -ErrorAction Stop) } else { @() }
             if (@($profiles).Count -eq 0) {
-                $results.Add((Invoke-ArtifactHogArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action {}))
+                $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action {}))
             }
             foreach ($profile in $profiles) {
                 $source = Join-Path $profile.FullName 'places.sqlite'
-                $results.Add((Invoke-ArtifactHogArtifact $root (Join-Path "Browsers\Firefox\$($profile.Name)" 'places.sqlite') -Source $source -Action {
+                $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path "Browsers\Firefox\$($profile.Name)" 'places.sqlite') -Source $source -Action {
                     param($dest)
                     if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $dest -ErrorAction Stop }
                 }))
             }
         } catch {
             $profileError = $_.Exception.Message
-            $results.Add((Invoke-ArtifactHogArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action { throw $profileError }))
+            $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action { throw $profileError }))
         }
     } else {
         $sourceSkip = if ($browserSkip) { $browserSkip } else { 'Current-account profile location unavailable' }
-        $results.Add((Invoke-ArtifactHogArtifact $root 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -SkipReason $sourceSkip -Action {}))
+        $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -SkipReason $sourceSkip -Action {}))
     }
 
+    $stop = Get-ArtifactHogStopReason -Policy $Policy
+    if ($stop) {
+        $now=Get-ArtifactHogUtc
+        $results.Add([pscustomobject][ordered]@{Artifact='acquisition-control';Source='policy';Status='Partial';StartedUtc=$now;EndedUtc=$now;Bytes=$null;Detail=$stop})
+    }
     $results | Export-Csv -LiteralPath (Join-Path $root 'acquisition-status.csv') -NoTypeInformation -Encoding UTF8
-    $failures = @($results | Where-Object Status -eq 'Failed').Count
+    $failures = @($results | Where-Object { $_.Status -in @('Failed','Partial') }).Count
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.0.0-rc.3'
+        Version = '2.4.0-rc.1'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier
@@ -465,6 +523,11 @@ function Invoke-ArtifactHogCollection {
         Outcomes = @($results | Group-Object Status | Select-Object Name, Count)
         BrowserHistoryEnabled = [bool]$BrowserHistory
         EventLogsDisabled = [bool]$NoEventLogs
+        Profile = $Policy.Profile
+        CommandLinesEnabled = [bool]$CommandLines
+        CollectionCancelled = [bool]$stop
+        Limits = @{MaxArtifactBytes=$Policy.MaxArtifact; MaxTotalBytes=$Policy.MaxTotal; CollectionDurationSeconds=$Policy.Duration; EventLogHours=$Policy.Hours; SoftByteTargets=$true}
+        OutputBytes = $Policy.Bytes
     }
     Save-ArtifactHogJson -Destination (Join-Path $root 'acquisition.json') -Data $metadata
     Write-ArtifactHogLog -Root $root -Message ('[INFO] Collection ended. Failed collectors: {0}. Sealing evidence.' -f $failures)
@@ -486,7 +549,8 @@ function Invoke-ArtifactHogCollection {
 # Dot-sourcing defines functions for synthetic tests without collecting host data.
 if ($MyInvocation.InvocationName -ne '.') {
     try {
-        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory)
+        $policy = New-ArtifactHogPolicy -Profile $Profile -Total $MaxTotalMiB -Artifact $MaxArtifactMiB -Duration $MaxDurationSeconds -Hours $EventLogHours -CancelFile $CancelFile
+        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -Policy $policy)
     } catch {
         Write-Error -ErrorRecord $_ -ErrorAction Continue
         Write-Warning 'ArtifactHog did not complete successfully. Any evidence directory or partial archive has been retained.'
