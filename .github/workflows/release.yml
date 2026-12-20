@@ -11,7 +11,7 @@ on:
       tag:
         description: 'Release candidate tag (vX.Y.Z-rc.N)'
         required: true
-        default: 'v2.2.0-rc.1'
+        default: 'v2.2.0-rc.2'
         type: string
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      TAG: ${{ inputs.tag || 'v2.2.0-rc.1' }}
+      TAG: ${{ inputs.tag || 'v2.2.0-rc.2' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,5 +106,5 @@ jobs:
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --draft --prerelease --latest=false \
             --title "ArtifactHog $TAG" \
-            --notes "Release candidate: validated CI builds of Windows collector, Linux collector and offline verifier. See README and release inventory for component versions and scope. No enterprise certification. SHA-256 checksums, scoped CycloneDX SBOM and GitHub build provenance included. Verify before use on authorized systems."
+            --notes "Release candidate: validated CI builds of Windows collector, Linux collector and offline verifier. See README for component versions and release inventory for asset hashes and scope. No enterprise certification. SHA-256 checksums, scoped CycloneDX SBOM and GitHub build provenance included. Verify before use on authorized systems."
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

@@ -101,3 +101,36 @@ func TestCLI(t *testing.T){
 	out.Reset();if rc:=execute([]string{"--sha256",strings.Repeat("0",64),"--json",p},&out,&errOut);rc!=1||!strings.Contains(out.String(),`"verified":false`){t.Fatalf("%d %s",rc,out.String())}
 	if rc:=execute([]string{"--sha256","bad",p},&out,&errOut);rc!=2{t.Fatal(rc)}
 }
+
+func TestRejectAmbiguousMetadata(t *testing.T) {
+	windowsCompleted := strings.Replace(strings.Replace(legacyWindowsMeta, `"Status":"Partial"`, `"Status":"CompletedWithRecordedOutcomes"`, 1), `"Name":"Failed"`, `"Name":"Collected"`, 1)
+	cases := map[string]string{
+		"duplicate top-level member": strings.Replace(linuxMeta, `"Status":`, `"Status":"Partial","Status":`, 1),
+		"escape-equivalent duplicate": strings.Replace(linuxMeta, `"Status":`, `"Statu\u0073":"Partial","Status":`, 1),
+		"duplicate nested member": strings.Replace(linuxMeta, `"Collected":1`, `"Collected":0,"Collected":1`, 1),
+		"null Linux count": strings.Replace(linuxMeta, `"Collected":1`, `"Collected":null`, 1),
+		"missing Windows count": strings.Replace(windowsCompleted, `,"Count":1`, "", 1),
+		"null Windows count": strings.Replace(windowsCompleted, `"Count":1`, `"Count":null`, 1),
+		"case-aliased Windows count": strings.Replace(windowsCompleted, `"Count":1`, `"count":1`, 1),
+		"invalid count": strings.Replace(linuxMeta, `"Collected":1`, `"Collected":1.5`, 1),
+		"oversized case ID": strings.Replace(linuxMeta, `"CaseId":"TEST"`, `"CaseId":"`+strings.Repeat("x",257)+`"`, 1),
+		"deep extension": strings.TrimSuffix(linuxMeta,"}")+`,"extra":`+strings.Repeat("[",70)+"0"+strings.Repeat("]",70)+"}",
+	}
+	for name,meta := range cases {
+		t.Run(name,func(t *testing.T){
+			p:=dirFixture(t,fixture(meta,false))
+			if err:=inspect(p,"",&report{}); err==nil { t.Fatal("accepted ambiguous or invalid metadata") }
+		})
+	}
+}
+func TestPathBounds(t *testing.T) {
+	for _,name := range []string{strings.Repeat("x",maxPathBytes+1),strings.Repeat("a/",maxPathDepth)+"end"} {
+		if _,err:=canonical(name,false);err==nil{t.Fatal("unbounded path accepted")}
+	}
+}
+func TestDigestComparedOnInvalidZIP(t *testing.T) {
+	p:=filepath.Join(t.TempDir(),"bad.zip");data:=[]byte("not a ZIP")
+	if err:=os.WriteFile(p,data,0600);err!=nil{t.Fatal(err)}
+	var r report
+	if err:=inspect(p,digest(data),&r);err==nil||!r.DigestCompared{t.Fatalf("%+v %v",r,err)}
+}

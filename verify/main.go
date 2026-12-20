@@ -23,11 +23,13 @@ import (
 )
 
 const (
-	version = "2.2.0-rc.1"
+	version = "2.2.0-rc.2"
 	manifest = "manifest.sha256.csv"
 	maxManifest int64 = 16 << 20
 	maxMetadata int64 = 4 << 20
 	maxFiles = 100000
+	maxPathBytes = 4096
+	maxPathDepth = 128
 	maxInput int64 = 64 << 30
 	maxEvidence int64 = 64 << 30
 )
@@ -59,6 +61,7 @@ type report struct {
 // drive letters, ADS, empty and dot segments; reject control characters.
 func canonical(name string, legacyZIP bool) (string, error) {
 	if legacyZIP { name = strings.ReplaceAll(name, "\\", "/") }
+	if len(name) > maxPathBytes || strings.Count(name, "/") >= maxPathDepth { return "", errors.New("evidence path exceeds length or depth limit") }
 	if name == "." || !fs.ValidPath(name) || !utf8.ValidString(name) || strings.ContainsAny(name, "\\:") {
 		return "", fmt.Errorf("unsafe evidence path %q", name)
 	}
@@ -157,11 +160,59 @@ func hashReader(r io.Reader,size int64) (string,error) {
 	return hex.EncodeToString(h.Sum(nil)),nil
 }
 
+// Reject duplicate object members (including escape-equivalent keys) and
+// excessive metadata nesting before decoding. encoding/json otherwise accepts
+// duplicate keys and null into scalar destinations without reporting an error.
+func checkJSON(data []byte) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	var value func(int) error
+	value = func(depth int) error {
+		if depth > 64 { return errors.New("metadata nesting exceeds limit") }
+		t,err := d.Token()
+		if err != nil { return err }
+		switch t {
+		case json.Delim('{'):
+			seen := map[string]bool{}
+			for d.More() {
+				key,err := d.Token()
+				if err != nil { return err }
+				name,ok := key.(string)
+				if !ok { return errors.New("invalid JSON object key") }
+				if seen[name] { return errors.New("duplicate JSON object member") }
+				seen[name] = true
+				if err := value(depth+1); err != nil { return err }
+			}
+			end,err := d.Token()
+			if err != nil || end != json.Delim('}') { return errors.New("invalid JSON object ending") }
+		case json.Delim('['):
+			for d.More() { if err := value(depth+1); err != nil { return err } }
+			end,err := d.Token()
+			if err != nil || end != json.Delim(']') { return errors.New("invalid JSON array ending") }
+		case json.Delim('}'), json.Delim(']'):
+			return errors.New("unexpected JSON delimiter")
+		}
+		return nil
+	}
+	if err := value(0); err != nil { return err }
+	if _,err := d.Token(); err != io.EOF { return errors.New("trailing metadata JSON content") }
+	return nil
+}
+
+func outcomeCount(raw json.RawMessage) (int64,error) {
+	var n *int64
+	if err := json.Unmarshal(raw,&n); err != nil || n == nil || *n < 0 {
+		return 0,errors.New("invalid or missing outcome count")
+	}
+	return *n,nil
+}
+
 // Metadata validation describes the envelope only, not the truth of claims.
 // Legacy Windows did not include Platform. No unknown schema is accepted.
 func metadata(data []byte,r *report) error {
 	data = bytes.TrimPrefix(data,[]byte{0xef,0xbb,0xbf})
 	if !utf8.Valid(data) { return errors.New("metadata is not UTF-8") }
+	if err := checkJSON(data); err != nil { return fmt.Errorf("invalid metadata JSON: %w",err) }
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data,&m); err != nil || m == nil { return errors.New("invalid acquisition metadata JSON") }
 	str := func(key string) (string,error) {
@@ -181,7 +232,9 @@ func metadata(data []byte,r *report) error {
 	}
 	if err != nil || (r.Platform != "Windows" && r.Platform != "Linux") { return errors.New("invalid or unknown acquisition platform") }
 	v,err := str("Version"); if err != nil || v == "" { return errors.New("invalid collector version") }
-	if _,err := str("CaseId"); err != nil { return err }; if _,err := str("ComputerName"); err != nil { return err }
+	caseID,err := str("CaseId"); if err != nil { return err }
+	if utf8.RuneCountInString(caseID)>256 { return errors.New("CaseId exceeds contract length") }
+	if _,err := str("ComputerName"); err != nil { return err }
 	var elevated bool
 	if b,ok := m["Elevated"]; !ok || bytes.Equal(b,[]byte("null")) || json.Unmarshal(b,&elevated) != nil { return errors.New("invalid Elevated metadata") }
 	start,end := time.Time{},time.Time{}
@@ -198,13 +251,23 @@ func metadata(data []byte,r *report) error {
 	known := map[string]bool{"Collected":true,"NoData":true,"Skipped":true,"Unavailable":true,"Partial":true,"Failed":true}
 	counts := map[string]int64{}
 	if r.Platform == "Linux" {
-		if err := json.Unmarshal(m["Outcomes"],&counts); err != nil || counts == nil { return errors.New("invalid Linux outcomes") }
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal(m["Outcomes"],&raw); err != nil || raw == nil { return errors.New("invalid Linux outcomes") }
+		for name,value := range raw {
+			n,err := outcomeCount(value)
+			if err != nil { return err }
+			counts[name] = n
+		}
 	} else {
-		var rows []struct { Name string; Count int64 }
+		var rows []map[string]json.RawMessage
 		if err := json.Unmarshal(m["Outcomes"],&rows); err != nil || rows == nil { return errors.New("invalid Windows outcomes") }
 		for _,row := range rows {
-			if _,ok := counts[row.Name]; ok { return errors.New("duplicate Windows outcome") }
-			counts[row.Name]=row.Count
+			var name *string
+			if err := json.Unmarshal(row["Name"],&name); err != nil || name == nil { return errors.New("invalid or missing Windows outcome name") }
+			if _,ok := counts[*name]; ok { return errors.New("duplicate Windows outcome") }
+			n,err := outcomeCount(row["Count"])
+			if err != nil { return err }
+			counts[*name] = n
 		}
 	}
 	for k,n := range counts { if !known[k] || n < 0 { return errors.New("invalid outcome name or count") } }
@@ -305,7 +368,10 @@ func inspect(input,expected string,r *report)error{
 	if !before.Mode().IsRegular()||!os.SameFile(st,before)||before.Size()!=st.Size(){return errors.New("input changed before verification")}
 	r.SHA256,err=hashReader(f,before.Size());if err!=nil{return err}
 	// A user-supplied digest is checked before ZIP parsing.
-	if expected!="" && !strings.EqualFold(expected,r.SHA256){r.DigestCompared=true;return errors.New("input SHA-256 does not match supplied digest")}
+	if expected!="" {
+		r.DigestCompared=true
+		if !strings.EqualFold(expected,r.SHA256){return errors.New("input SHA-256 does not match supplied digest")}
+	}
 	z,err:=zip.NewReader(f,before.Size())
 	// Go may report backslash paths as insecure. Our own canonicalizer
 	// rejects traversal/ambiguity and handles legacy Windows separators.

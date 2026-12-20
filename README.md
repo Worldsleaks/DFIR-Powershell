@@ -23,7 +23,7 @@ The suite release-candidate pipeline prepares permanent downloadable packages af
 | | Windows | Linux |
 |---|---|---|
 | **Collector** | [ArtifactHog.ps1](windows/ArtifactHog.ps1) | [ArtifactHog Linux](linux/) |
-| **Current version** | `2.0.0-rc.2` | `2.1.0-rc.2` |
+| **Current version** | `2.0.0-rc.3` | `2.1.0-rc.2` |
 | **Runtime** | Windows PowerShell 5.1 / PowerShell 7.x | Static Go ELF; no runtime installation |
 | **Distribution** | [Windows script and checksum](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml) | [Linux binaries and checksums](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) |
 | **Documentation** | [Windows guide](windows/README.md) | [Linux guide](linux/README.md) |
@@ -63,7 +63,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Verify evidence independently
 
-[ArtifactHog Verify](verify/README.md) is a read-only offline CLI for Linux, Windows and macOS analyst workstations. Download the `artifacthog-verify-binaries` package from a successful verifier CI run. It validates the full sealed file manifest, rejects unexpected/nonregular files and unsafe ZIP paths, and compares an externally recorded SHA-256 if provided. Verification never extracts an archive and is not proof of authenticity or acquisition completeness.
+[ArtifactHog Verify](verify/README.md) (currently 2.2.0-rc.2) is a read-only offline CLI for Linux, Windows and macOS analyst workstations. Download the `artifacthog-verify-binaries` package from a successful verifier CI run. It validates the full sealed file manifest, rejects unexpected/nonregular files and unsafe ZIP paths, and compares an externally recorded SHA-256 if provided. Verification never extracts an archive and is not proof of authenticity or acquisition completeness.
 
 ```bash
 ./artifacthog-verify-linux-amd64 --json /mnt/evidence/DFIR-example.zip
