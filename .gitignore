@@ -3,3 +3,8 @@ DFIR-*/
 DFIR-*.zip
 DFIR-*.zip.sha256
 DFIR-*.zip.partial
+
+# Linux build outputs
+/linux/dist/
+/linux/odin-linux-*
+/linux/odin-linux

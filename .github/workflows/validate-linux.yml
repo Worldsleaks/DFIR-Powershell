@@ -1,0 +1,80 @@
+name: ODIN Linux validation and binaries
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Unit tests and static analysis
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go version
+          go test -v ./...
+          go vet ./...
+      - name: Build static Linux binaries
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+        run: |
+          mkdir -p dist
+          for arch in amd64 arm64 ppc64le s390x; do
+            GOARCH="$arch" GOAMD64=v1 go build -trimpath -o "dist/odin-linux-$arch" .
+            file "dist/odin-linux-$arch"
+            if readelf -l "dist/odin-linux-$arch" | grep -q INTERP; then
+              echo "Unexpected dynamic interpreter for $arch"; exit 1
+            fi
+          done
+          (cd dist && sha256sum odin-linux-* > SHA256SUMS)
+      - name: Upload executable binaries and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: odin-linux-binaries
+          path: linux/dist/
+          if-no-files-found: error
+          retention-days: 90
+  container-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian
+            image: debian:12-slim
+          - name: Ubuntu
+            image: ubuntu:22.04
+          - name: Alpine
+            image: alpine:3.22
+          - name: RHEL-compatible
+            image: rockylinux:9
+          - name: Amazon-Linux
+            image: amazonlinux:2023
+          - name: SUSE
+            image: opensuse/leap:15.6
+    name: Container smoke - ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: odin-linux-binaries
+          path: build
+      - name: Run constrained unprivileged acquisition
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: bash linux/tests/smoke-container.sh "$IMAGE" build/odin-linux-amd64
