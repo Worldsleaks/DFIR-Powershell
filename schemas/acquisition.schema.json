@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ArtifactHog evidence acquisition metadata v1",
+  "type": "object",
+  "required": [
+    "EvidenceSchemaVersion",
+    "Platform",
+    "Version",
+    "CaseId",
+    "ComputerName",
+    "Elevated",
+    "StartedUtc",
+    "CollectionEndedUtc",
+    "Status",
+    "Outcomes"
+  ],
+  "properties": {
+    "EvidenceSchemaVersion": {
+      "const": "1.0.0"
+    },
+    "Platform": {
+      "enum": [
+        "Windows",
+        "Linux"
+      ]
+    },
+    "Version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "CaseId": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "ComputerName": {
+      "type": "string"
+    },
+    "Elevated": {
+      "type": "boolean"
+    },
+    "StartedUtc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "CollectionEndedUtc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "Status": {
+      "enum": [
+        "CompletedWithRecordedOutcomes",
+        "Partial"
+      ]
+    },
+    "Outcomes": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "Name",
+              "Count"
+            ],
+            "properties": {
+              "Name": {
+                "enum": [
+                  "Collected",
+                  "NoData",
+                  "Skipped",
+                  "Unavailable",
+                  "Failed",
+                  "Partial"
+                ]
+              },
+              "Count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "Platform": {
+            "const": "Windows"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "Outcomes": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "Platform": {
+            "const": "Linux"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "Outcomes": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  ],
+  "additionalProperties": true
+}

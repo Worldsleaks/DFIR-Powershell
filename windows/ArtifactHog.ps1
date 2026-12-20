@@ -416,7 +416,9 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.0.0-rc.1'
+        Version = '2.0.0-rc.2'
+        EvidenceSchemaVersion = '1.0.0'
+        Platform = 'Windows'
         CaseId = $Identifier
         ComputerName = $env:COMPUTERNAME
         AcquisitionAccount = $identity.Name

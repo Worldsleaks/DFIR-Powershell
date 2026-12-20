@@ -18,7 +18,7 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 | | Windows | Linux |
 |---|---|---|
 | **Collector** | [ArtifactHog.ps1](windows/ArtifactHog.ps1) | [ArtifactHog Linux](linux/) |
-| **Current version** | `2.0.0-rc.1` | `2.1.0-rc.1` |
+| **Current version** | `2.0.0-rc.2` | `2.1.0-rc.2` |
 | **Runtime** | Windows PowerShell 5.1 / PowerShell 7.x | Static Go ELF; no runtime installation |
 | **Distribution** | [Windows script and checksum](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml) | [Linux binaries and checksums](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) |
 | **Documentation** | [Windows guide](windows/README.md) | [Linux guide](linux/README.md) |
@@ -72,7 +72,7 @@ Coverage depends on privileges, OS configuration and available native tools. The
 
 ## Shared evidence model
 
-Both implementations produce a unique acquisition directory with a common evidence contract:
+Both implementations produce a unique acquisition directory with a [versioned evidence contract (1.0.0)](schemas/README.md):
 
 ```text
 DFIR-<host>-<timestamp>-<unique-id>/

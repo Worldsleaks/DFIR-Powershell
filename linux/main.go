@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "2.1.0-rc.1"
+const version = "2.1.0-rc.2"
 const mib int64 = 1024 * 1024
 
 type config struct {
@@ -145,7 +145,7 @@ func run(cfg config) (int, error) {
 	}
 	zone, offset := time.Now().Zone()
 	meta := map[string]any{
-		"Version": version, "Platform": "Linux", "CaseId": cfg.CaseID,
+		"Version": version, "EvidenceSchemaVersion": "1.0.0", "Platform": "Linux", "CaseId": cfg.CaseID,
 		"ComputerName": host, "AcquisitionUID": os.Getuid(), "EffectiveUID": os.Geteuid(),
 		"Elevated": os.Geteuid()==0, "Architecture": runtime.GOARCH,
 		"KernelRelease": kernelRelease, "Distribution": distroInfo(),
