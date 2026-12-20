@@ -145,14 +145,45 @@ function Get-ArtifactHogInstalledSoftware {
 
 function Get-ArtifactHogManifest {
     param([string]$Root)
-    $prefix = [IO.Path]::GetFullPath($Root).TrimEnd([char[]]@('\', '/')) + [IO.Path]::DirectorySeparatorChar
-    foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse -Force -ErrorAction Stop | Sort-Object FullName) {
+    $rootItem = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
+    if (-not $rootItem.PSIsContainer -or ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Evidence root must be a regular directory, not a reparse point.'
+    }
+    $prefix = [IO.Path]::GetFullPath($rootItem.FullName).TrimEnd([char[]]@('\', '/')) + [IO.Path]::DirectorySeparatorChar
+    # Inspect each entry before descent. Do not rely on provider-specific
+    # recursive traversal behavior for junctions or symbolic links.
+    $pending = [Collections.Generic.Stack[System.IO.DirectoryInfo]]::new()
+    $pending.Push($rootItem)
+    $files = [Collections.Generic.List[System.IO.FileInfo]]::new()
+    while ($pending.Count -gt 0) {
+        $directory = $pending.Pop()
+        foreach ($item in Get-ChildItem -LiteralPath $directory.FullName -Force -ErrorAction Stop) {
+            if ($item.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Device)) {
+                throw "Refusing nonregular evidence entry: $($item.FullName)"
+            }
+            if ($item.PSIsContainer) { $pending.Push($item) }
+            else { $files.Add($item) }
+        }
+    }
+    foreach ($file in $files | Sort-Object FullName) {
         $relative = $file.FullName.Substring($prefix.Length).Replace('\', '/')
         if ($relative -eq 'manifest.sha256.csv') { continue }
+        $file.Refresh()
+        if (-not $file.Exists -or ($file.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Device))) {
+            throw "Evidence entry changed before hashing: $relative"
+        }
+        $size = $file.Length
+        $modified = $file.LastWriteTimeUtc
+        $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash
+        $file.Refresh()
+        if (-not $file.Exists -or $file.Length -ne $size -or $file.LastWriteTimeUtc -ne $modified -or
+            ($file.Attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Device))) {
+            throw "Evidence entry changed while hashing: $relative"
+        }
         [pscustomobject][ordered]@{
             Path = $relative
-            Bytes = $file.Length
-            SHA256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash
+            Bytes = $size
+            SHA256 = $hash
         }
     }
 }
@@ -416,7 +447,7 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.0.0-rc.2'
+        Version = '2.0.0-rc.3'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier
