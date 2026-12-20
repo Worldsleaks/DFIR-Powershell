@@ -13,3 +13,7 @@ DFIR-*.zip.partial
 # Legacy local executables (pre-rebrand)
 /linux/odin-linux-*
 /linux/odin-linux
+
+# Independent verifier build outputs
+/verify/dist/
+/verify/artifacthog-verify*
