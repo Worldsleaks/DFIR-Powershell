@@ -62,3 +62,5 @@ The repository generator `tests/corpus_327.py` and `tests/corpus/EXPECTED.json` 
 ### 3.31.0 quality campaign
 
 Unit fixtures cover explicit gap dispositions, observation versus source clock, bounded chunk count, privacy, repeat-acquisition outcome transitions, and native Shell Link header validation. The frozen campaign additionally requires both new indexes, bilingual prompts and a verified native LNK header derivative. Native release validation records are emitted by CI; no production environment certification is claimed.
+
+Confirmed v3.31.0 release: all 22 jobs passed, including native frozen Windows/Linux quality checks. [Release workflow run](https://github.com/Worldsleaks/ArtifactHog/actions/runs/50789504213) and [validation records in release assets](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.31.0).
