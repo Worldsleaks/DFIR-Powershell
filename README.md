@@ -20,23 +20,23 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 [![Stable release](https://img.shields.io/github/v/release/Worldsleaks/ArtifactHog)](https://github.com/Worldsleaks/ArtifactHog/releases/latest)
 [![Native desktop CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml)
 
-**3.16.2** separates endpoint collection from optional desktop investigation. The latest validated publication is available from [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest). Native synthetic campaigns and distribution integrity gates are required; stable suite status is not enterprise certification. Collector and verifier component versions remain independently tracked.
+**[3.16.2 stable](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.16.2)** separates endpoint collection from optional desktop investigation. The release completed all 22 validation and publication jobs. See [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest). Stable suite status is not enterprise certification. Collector and verifier component versions remain independently tracked.
 
 | Standalone desktop download | Requirements |
 |---|---|
-| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/latest) | Graphical session, separate trusted Verify executable |
-| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/latest) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
+| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.2/artifacthog-desktop-windows-amd64.exe) | Graphical session, separate trusted Verify executable |
+| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.2/artifacthog-desktop-linux-amd64) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
 
-No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md).
+No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md), [Windows validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.2/validation-windows-amd64.json) and [Linux validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.2/validation-linux-amd64.json).
 
 ## Choose your workflow
 
 | Collection only (endpoint) | Optional Analyst desktop (workstation) |
 |---|---|
-| Windows: PowerShell 5.1/7 script; Linux: native static collector for supported CPU architecture | Windows x64 or Linux x64 standalone graphical application |
+| [Windows collector (PowerShell 5.1/7)](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.2/ArtifactHog.ps1); [Linux x64 collector](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.2/artifacthog-linux-amd64), additional CPU architectures in Releases | Windows x64 or Linux x64 standalone graphical application |
 | No desktop, Python, sign-in or network service required | Open one verified extraction, or build a local multi-host investigation |
 | `-ArtifactsOnly` / `--artifacts-only` produces a sealed individual-file directory without ZIP | Artifact browser, per-file review copy + provenance, findings, timeline, correlation, bilingual reports |
-| SHA-256 catalog, acquisition outcomes, JSON/JSONL/CSV/text and native formats | Separate trusted Verify executable recommended for integrity checks |
+| SHA-256 catalog, acquisition outcomes, JSON/JSONL/CSV/text and native formats | Separate trusted Verify executable required for verified imports |
 
 [Collection-only and individual artifact/AI handoff guide](analyst/ARTIFACT_GUIDE.md). Raw artifacts always require explicit review and approved sharing; no automatic AI transfer or anonymization.
 
