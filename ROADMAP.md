@@ -35,6 +35,10 @@ Integrity fail-closed, v1 status validation, UTC timestamps, Linux socket snapsh
 | 3.9 | Expanded Sigma subset and ATT&CK tag summaries |
 | 3.11 | Google SecOps UDM and VirusTotal/GTI/Mandiant enrichment pivots |
 
+## 3.11.0-rc.2 reliability pass
+
+Strict parsing and evidence reads, conservative Sigma unknown-state handling, explicit collection coverage, API response validation, regression tests and an English operator guide.
+
 ## Next steps
 
 - Broader native EVTX test corpus, structured journal records, optional trusted timezone policy, richer Sigma mapping and live import validation against deployed DFIR platforms.

@@ -1,6 +1,17 @@
-# ArtifactHog Analyst — 3.11.0-rc.1
+# ArtifactHog Analyst — 3.11.0-rc.2
 
 Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
+
+Start with the [English user guide](USER_GUIDE.md) for a complete operator workflow.
+In rc.2, analysis commands return exit status 2 when the verified collection is
+partial or the parser reports limits; check the resulting file, warnings and
+`collection_limited` separately from `analysis_limited`. Skipped and unavailable
+artifacts still require operator review. Missing Sigma fields propagate unknown
+through negation and boolean/quantifier conditions; only definite matches are
+reported. Per-rule evaluation counters disclose unknown and eligible events.
+GTI can return `reputation_unavailable`; malformed SecOps payloads and incomplete
+HTTP responses are limited outcomes, not negative results. Offline MISP output
+records the SHA-256 of the supplied export.
 
 From this directory:
 
@@ -106,7 +117,7 @@ independently recorded SHA-256 values with `--sha256` when available. Outputs
 must not already exist. Keep source evidence read-only, with controlled access
 to temporary storage and reports.
 
-| Hito | Workflow |
+| Milestone | Workflow |
 |---|---|
 | 3.1 | Timeline automatically decodes sealed `Event Viewer/*.evtx` with python-evtx; 12 files, 2,000 records/file, 15 seconds/file, existing byte/event limits. Allowlisted System and EventData fields only; unsupported records are marked limited. |
 | 3.2 | Read opt-in Linux socket owner JSONL, match network namespace + inode and PID + start ticks. No definitive PID assignment or cross-namespace association. |

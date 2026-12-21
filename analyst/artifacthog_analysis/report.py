@@ -45,7 +45,7 @@ def render_html(timeline, summary):
         '<meta name="viewport" content="width=device-width,initial-scale=1"><title>ArtifactHog forensic report</title>'
         '<style>body{font:16px system-ui;margin:2rem;color:#17233a;background:#f8fafc}table{border-collapse:collapse;width:100%;font-size:13px;background:white}td,th{border:1px solid #d6dde4;padding:.5rem;text-align:left;overflow-wrap:anywhere;max-width:28rem}th{background:#e5edf5}code{overflow-wrap:anywhere}h2{margin-top:2rem}</style></head><body>'
         '<h1>ArtifactHog — forensic report</h1><p>Verified internal consistency is not proof of authenticity or absence of compromise. Correlations are candidates, not attribution.</p>'
-        f'<p>Platform: {e(str(timeline["platform"]))} | Events: {summary["events"]} | Candidate correlations: {summary["correlations"]} | Parsed subset limited: {str(timeline["analysis_limited"]).lower()}</p>'
+        f'<p>Platform: {e(str(timeline["platform"]))} | Events: {summary["events"]} | Candidate correlations: {summary["correlations"]} | Parsed subset limited: {str(timeline["analysis_limited"]).lower()} | Collection limited: {str(timeline["collection_limited"]).lower()}</p>'
         f'<p>Evidence SHA-256: <code>{e(timeline["evidence_sha256"])}</code> | External digest compared: {str(timeline["digest_compared"]).lower()} | Status validated: {str(timeline["status_validated"]).lower()}</p>'
         + '<h2>Event counts</h2>' + html_table(["Type","Count"], sorted(summary["event_types"].items()))
         + '<h2>Collection outcomes</h2>' + html_table(["Status","Count"], sorted(timeline["outcomes"].items()))
@@ -62,7 +62,7 @@ def write_report(timeline, path, evidence_path):
                "correlations":len(timeline["correlations"]),
                "event_types":dict(collections.Counter(e["type"] for e in timeline["events"])),
                "platform":timeline["platform"],"warnings":len(timeline["warnings"]),
-               "analysis_version":timeline["analysis_version"],"analysis_limited":timeline["analysis_limited"],
+               "analysis_version":timeline["analysis_version"],"analysis_limited":timeline["analysis_limited"],"collection_limited":timeline["collection_limited"],
                "evidence_sha256":timeline["evidence_sha256"],"digest_compared":timeline["digest_compared"],"status_validated":timeline["status_validated"]}
     with exclusive(output/"report.json") as f:
         json.dump({"summary":summary,"timeline":timeline},f,ensure_ascii=True,indent=2);f.write("\n")
@@ -94,6 +94,6 @@ def main(argv=None):
         print(f"Report: {summary['events']} events, {summary['correlations']} candidate correlations")
     except (ValueError,OSError) as exc:
         p.exit(1,f"Report failed: {exc}; inspect or remove any incomplete output folder.\n")
-    return 0
+    return 2 if summary["analysis_limited"] or summary["collection_limited"] else 0
 if __name__=="__main__":
     raise SystemExit(main())

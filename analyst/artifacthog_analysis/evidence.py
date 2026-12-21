@@ -3,6 +3,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import stat
@@ -28,6 +29,57 @@ def is_link(path):
         return stat.S_ISLNK(info.st_mode) or bool(getattr(info,"st_file_attributes",0) & 0x400)
     except FileNotFoundError:
         return False
+
+def strict_json(data):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError("duplicate JSON key")
+            result[key] = value
+        return result
+    def constant(_):
+        raise ValueError("nonfinite JSON value")
+    return json.loads(data, object_pairs_hook=pairs, parse_constant=constant)
+
+def open_regular(path, *, dir_fd=None, cap=None):
+    if dir_fd is None and is_link(Path(path)):
+        raise EvidenceIntegrityError("symlink or reparse input refused")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags, dir_fd=dir_fd)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or (cap is not None and info.st_size > cap):
+            raise EvidenceIntegrityError("nonregular or oversized input refused")
+        return os.fdopen(fd, "rb", buffering=0)
+    except BaseException:
+        os.close(fd)
+        raise
+
+def read_directory_member(root, name, cap):
+    parts = PurePosixPath(name).parts
+    if os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW"):
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        directory = os.open(root, flags)
+        try:
+            for part in parts[:-1]:
+                child = os.open(part, flags, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            with open_regular(parts[-1], dir_fd=directory, cap=cap) as f:
+                return f.read(cap + 1)
+        finally:
+            os.close(directory)
+    # Platforms without descriptor-relative no-follow support require a stable offline copy.
+    path = root
+    if is_link(path):
+        raise EvidenceIntegrityError("reparse root refused")
+    for part in parts:
+        path = path / part
+        if is_link(path):
+            raise EvidenceIntegrityError("symlink or reparse member refused")
+    with open_regular(path, cap=cap) as f:
+        return f.read(cap + 1)
 
 def safe_name(name):
     if (not name or len(name.encode("utf-8")) > 4096 or "\\" in name or ":" in name or
@@ -55,7 +107,7 @@ def run_verifier(binary, path, expected=None):
         raise ValueError("ArtifactHog Verify rejected the input or failed")
     if len(result.stdout) > 1024**2:
         raise ValueError("unexpected verifier output size")
-    info = json.loads(result.stdout)
+    info = strict_json(result.stdout)
     if not isinstance(info,dict) or info.get("verified") is not True or not isinstance(info.get("input_sha256"),str) or not HEX.fullmatch(info["input_sha256"]) or info.get("platform") not in {"Windows","Linux"}:
         raise ValueError("invalid verifier result")
     if expected and (not info.get("digest_compared") or info["input_sha256"].lower() != expected.lower()):
@@ -80,7 +132,7 @@ class Evidence:
                     raise ValueError("archive exceeds input limit")
                 # Unbuffered so seek offsets remain valid when the verified
                 # descriptor is passed directly to a native age subprocess.
-                self.handle = self.path.open("rb", buffering=0)
+                self.handle = open_regular(self.path, cap=64*1024**3)
                 if hashlib.file_digest(self.handle, "sha256").hexdigest() != self.info["input_sha256"].lower():
                     raise ValueError("archive changed after verification")
                 self.handle.seek(0)
@@ -114,7 +166,11 @@ class Evidence:
                         not row["Bytes"].isascii() or not row["Bytes"].isdigit() or len(row["Bytes"])>20 or not HEX.fullmatch(row["SHA256"])):
                     raise ValueError("invalid manifest record")
                 self.manifest[name] = (int(row["Bytes"]), row["SHA256"].lower())
-            self.meta = json.loads(self.read("acquisition.json", 4*1024**2))
+            if self.zip is not None and set(self.members) != set(self.manifest) | {"manifest.sha256.csv"}:
+                raise EvidenceIntegrityError("archive membership differs from manifest")
+            self.meta = strict_json(self.read("acquisition.json", 4*1024**2))
+            if not isinstance(self.meta, dict):
+                raise EvidenceIntegrityError("invalid acquisition metadata")
             if self.meta.get("Platform", "Windows" if "PowerShellVersion" in self.meta else "") != self.info.get("platform"):
                 raise ValueError("metadata platform differs from verifier")
             status_reader=csv.DictReader(io.StringIO(self.read("acquisition-status.csv", 4*1024**2).decode("utf-8-sig"), newline=""))
@@ -141,15 +197,7 @@ class Evidence:
             with self.zip.open(item) as f:
                 data = f.read(cap + 1)
         else:
-            p = self.path
-            for part in PurePosixPath(name).parts:
-                p = p / part
-                if is_link(p):
-                    raise EvidenceIntegrityError("symlink or reparse evidence member refused")
-            if not p.is_file() or p.stat().st_size > cap:
-                raise EvidenceIntegrityError("member missing or size changed")
-            with p.open("rb") as f:
-                data = f.read(cap + 1)
+            data = read_directory_member(self.path, name, cap)
         if len(data) > cap:
             raise EvidenceIntegrityError("member exceeds verified read size")
         return data

@@ -17,7 +17,21 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-The current source suite candidate is **3.11.0-rc.1** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+The current source suite candidate is **3.11.0-rc.2** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+
+## User documentation
+
+Start with the [English operator and analyst user guide](analyst/USER_GUIDE.md):
+acquisition profiles, independent verification, reporting, advanced offline
+analysis, SOC integrations, MCP, troubleshooting and enterprise lab validation.
+
+## 3.11.0-rc.2 — forensic reliability hotfix
+
+- Fail closed on unsafe evidence members; use descriptor-relative no-follow reads where supported.
+- Reject malformed Windows CSV records and Linux JSONL numeric values or duplicate keys; isolate parsing by acquisition platform.
+- Distinguish partial collection from parser limitations across reports, exports, comparisons and MCP; analysis exit code 2 discloses limitations.
+- Evaluate missing Sigma fields as unknown, including negative conditions; report per-rule evaluation counts.
+- Detect incomplete HTTP responses, invalid SecOps success payloads, and unavailable GTI reputation. Preserve offline MISP export hashes.
 
 ## 3.11.0-rc.1 — threat intelligence and SOC pivots
 
@@ -110,7 +124,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.11.0-rc.1) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.11.0-rc.2) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst

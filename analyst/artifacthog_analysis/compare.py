@@ -21,9 +21,9 @@ def compare(old,new,confirmed=False):
             result[key]+=1
         return result
     ca,cb=snapshot(ta),snapshot(tb)
-    return {"schema":"artifacthog.compare/1","platform":old.info["platform"],
-        "before":{"evidence_sha256":ta["evidence_sha256"],"manifest_sha256":ta["manifest_sha256"],"coverage":ta["coverage"],"outcomes":ta["outcomes"],"limited":ta["analysis_limited"]},
-        "after":{"evidence_sha256":tb["evidence_sha256"],"manifest_sha256":tb["manifest_sha256"],"coverage":tb["coverage"],"outcomes":tb["outcomes"],"limited":tb["analysis_limited"]},
+    return {"schema":"artifacthog.compare/1","limited":any(t["analysis_limited"] or t["collection_limited"] for t in (ta,tb)),"platform":old.info["platform"],
+        "before":{"evidence_sha256":ta["evidence_sha256"],"manifest_sha256":ta["manifest_sha256"],"coverage":ta["coverage"],"outcomes":ta["outcomes"],"limited":ta["analysis_limited"] or ta["collection_limited"]},
+        "after":{"evidence_sha256":tb["evidence_sha256"],"manifest_sha256":tb["manifest_sha256"],"coverage":tb["coverage"],"outcomes":tb["outcomes"],"limited":tb["analysis_limited"] or tb["collection_limited"]},
         "added_artifacts":added,"removed_artifacts":removed,"changed_artifacts":changed,
         "observation_differences":[{"observation":list(k),"before":ca[k],"after":cb[k]} for k in sorted(ca.keys()|cb.keys()) if ca[k]!=cb[k]],
         "limitation":"Reported hostname is not authenticated. Non-atomic observation differences are not proof of installation, deletion or compromise; compare collection outcomes and coverage."}

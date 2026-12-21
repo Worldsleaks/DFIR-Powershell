@@ -7,7 +7,7 @@ import io
 import ipaddress
 import json
 import re
-from .evidence import Evidence, AnalysisLimitError, safe_output
+from .evidence import Evidence, AnalysisLimitError, safe_output, strict_json
 from . import __version__
 
 MAX_EVENTS = 20000
@@ -29,18 +29,22 @@ def timestamp(value):
 def clean(value, size=120):
     return "".join(c for c in str(value or "")[:size] if c.isprintable())
 
-def num(value):
-    try:
+def num(value, maximum=2**32-1):
+    if type(value) is int:
+        n = value
+    elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,20}", value):
         n = int(value)
-        return n if 0 <= n <= 2**32-1 else None
-    except (TypeError, ValueError, OverflowError):
+    else:
         return None
+    return n if 0 <= n <= maximum else None
 
 def uint64(value):
     v = str(value)
     return v if re.fullmatch(r"0|[1-9][0-9]{0,19}",v) and int(v)<2**64 else None
 
 def addr(value):
+    if not isinstance(value, str):
+        return None
     try:
         return str(ipaddress.ip_address(value))
     except (ValueError, TypeError):
@@ -54,10 +58,13 @@ def proc_endpoint(value, width, byteorder):
     raw=b"".join(int(address[i:i+8],16).to_bytes(4,byteorder) for i in range(0,width,8))
     return str(ipaddress.ip_address(raw)),int(port,16)
 
-def source_rows(data):
+def source_rows(data, required):
     reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig", errors="strict"), newline=""))
+    header = reader.fieldnames or []
+    if len(set(header)) != len(header) or not set(required).issubset(header):
+        raise ValueError("invalid CSV header")
     for i, row in enumerate(reader, 2):
-        yield i, row
+        yield i, None if None in row or any(v is None for v in row.values()) else row
 
 def build_timeline(evidence):
     events, warnings, correlations = [], [], []
@@ -65,11 +72,14 @@ def build_timeline(evidence):
     coverage={}
     observed = {}
     counts = collections.Counter()
+    states = {}
     for row in evidence.status:
         state = row.get("Status") or "Unknown"
         counts[state] += 1
         if row.get("Artifact"):
             observed[row["Artifact"]] = timestamp(row.get("EndedUtc"))
+            states[row["Artifact"]] = state
+    collection_limited = evidence.meta.get("Status") == "Partial" or bool(counts["Partial"] or counts["Failed"])
     default_time = timestamp(evidence.meta.get("CollectionEndedUtc"))
     if not default_time:
         raise ValueError("acquisition has no valid UTC observation timestamp")
@@ -87,10 +97,12 @@ def build_timeline(evidence):
     def parse(name, parser):
         nonlocal limited
         if name not in evidence.manifest:
+            if name in states:
+                coverage[name] = {"events":0,"status":"not_collected","collection_status":states[name]}
             return
         before=len(events)
         warning_count=len(warnings)
-        coverage[name]={"events":0,"status":"parsed"}
+        coverage[name]={"events":0,"status":"parsed","collection_status":states.get(name,"Unknown")}
         try:
             # Integrity errors deliberately propagate; only policy limits and parser
             # failures may produce a partial timeline.
@@ -108,16 +120,21 @@ def build_timeline(evidence):
             limited=True
 
     def win_process(name, data):
-        for i, row in source_rows(data):
-            pid = num(row.get("ProcessId"))
-            if pid is not None:
-                add(name,i,"process",timestamp(row.get("CreationDate")),{"pid":pid,"ppid":num(row.get("ParentProcessId")),"name":clean(row.get("Name")),"image":clean(row.get("ExecutablePath"),256)})
+        omitted = 0
+        for i, row in source_rows(data, ("ProcessId",)):
+            pid = num(row.get("ProcessId")) if row else None
+            if pid is None:
+                omitted += 1
+                continue
+            add(name,i,"process",timestamp(row.get("CreationDate")),{"pid":pid,"ppid":num(row.get("ParentProcessId")),"name":clean(row.get("Name")),"image":clean(row.get("ExecutablePath"),256)})
+        if omitted:
+            warnings.append({"artifact":name,"reason":f"{omitted} invalid process records omitted"})
 
     def linux_process(name,data):
         omitted=0
         for i,line in enumerate(io.BytesIO(data),1):
             try:
-                row=json.loads(line)
+                row=strict_json(line)
                 if not isinstance(row,dict) or num(row.get("pid")) is None:
                     raise ValueError("invalid process row")
             except (ValueError,UnicodeError,RecursionError):
@@ -129,16 +146,34 @@ def build_timeline(evidence):
             warnings.append({"artifact":name,"reason":f"{omitted} invalid process records omitted"})
 
     def win_connection(name,data):
-        for i,row in source_rows(data):
-            add(name,i,"network_connection",timestamp(row.get("CreationTime")),{"pid":num(row.get("OwningProcess")),
+        omitted=0
+        for i,row in source_rows(data, ("OwningProcess","LocalAddress","RemoteAddress","LocalPort","RemotePort")):
+            if not row:
+                omitted+=1
+                continue
+            fields={"pid":num(row.get("OwningProcess")),
                 "local_address":addr(row.get("LocalAddress")), "remote_address":addr(row.get("RemoteAddress")),
-                "local_port":num(row.get("LocalPort")), "remote_port":num(row.get("RemotePort")), "state":clean(row.get("State"),30)})
+                "local_port":num(row.get("LocalPort"),65535), "remote_port":num(row.get("RemotePort"),65535)}
+            if any(v is None for v in fields.values()):
+                omitted+=1
+                continue
+            fields["state"]=clean(row.get("State"),30)
+            add(name,i,"network_connection",timestamp(row.get("CreationTime")),fields)
+        if omitted:
+            warnings.append({"artifact":name,"reason":f"{omitted} invalid connection records omitted"})
 
     def win_install(name,data):
-        for i,row in source_rows(data):
-            ts=timestamp(row.get("TimeCreatedUtc"))
-            if ts:
-                add(name,i,"software_install_event",ts,{"event_id":num(row.get("Id")),"record_id":num(row.get("RecordId"))})
+        omitted=0
+        for i,row in source_rows(data, ("TimeCreatedUtc","Id","RecordId")):
+            ts=timestamp(row.get("TimeCreatedUtc")) if row else None
+            eid=num(row.get("Id")) if row else None
+            rid=num(row.get("RecordId"),2**63-1) if row else None
+            if ts and eid is not None and rid is not None:
+                add(name,i,"software_install_event",ts,{"event_id":eid,"record_id":rid})
+            else:
+                omitted+=1
+        if omitted:
+            warnings.append({"artifact":name,"reason":f"{omitted} invalid installation records omitted"})
 
     def text_logs(name,data):
         omitted=0
@@ -203,7 +238,7 @@ def build_timeline(evidence):
     def socket_owners(name,data):
         for i,line in enumerate(io.BytesIO(data),1):
             try:
-                row=json.loads(line)
+                row=strict_json(line)
                 if not isinstance(row,dict): raise ValueError()
                 pid=num(row.get("pid")); inode=uint64(row.get("inode")); start=uint64(row.get("start_ticks_since_boot"))
                 if not pid or not inode or inode=="0" or start is None or not namespace or row.get("net_namespace")!=namespace:
@@ -224,24 +259,26 @@ def build_timeline(evidence):
             add(name,record["record"],"windows_event",ts,record["fields"])
         if omitted or decoded["limited"]:
             warnings.append({"artifact":name,"reason":"EVTX has omitted records or reached decoder limit"})
-    parse("System Information/Processes.csv",win_process)
-    parse("System Information/Active Connections.csv",win_connection)
-    parse("System Information/Recently Installed Software.csv",win_install)
-    parse("system/processes.jsonl",linux_process)
-    parse("logs/journal.txt",text_logs)
-    for basename in ("auth.log","secure","syslog","messages","kern.log","audit_audit.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"):
-        parse("logs/classic/"+basename+".tail",text_logs)
-    # Append new event sources after legacy ones; reference IDs are version-specific.
-    for name in ("network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"):
-        parse(name,linux_socket)
+    if evidence.info["platform"] == "Windows":
+        parse("System Information/Processes.csv",win_process)
+        parse("System Information/Active Connections.csv",win_connection)
+        parse("System Information/Recently Installed Software.csv",win_install)
+        evtx_names=sorted(n for n in evidence.manifest if n.startswith("Event Viewer/") and n.count("/")==1 and n.lower().endswith(".evtx"))
+        for name in evtx_names[:12]:
+            parse(name,windows_events)
+        if len(evtx_names)>12:
+            limited=True
+            warnings.append({"reason":"EVTX channel cap reached"})
+    else:
+        parse("system/processes.jsonl",linux_process)
+        parse("logs/journal.txt",text_logs)
+        for basename in ("auth.log","secure","syslog","messages","kern.log","audit_audit.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"):
+            parse("logs/classic/"+basename+".tail",text_logs)
+        # Append new event sources after legacy ones; reference IDs are version-specific.
+        for name in ("network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"):
+            parse(name,linux_socket)
 
-    parse("network/socket-owners.jsonl",socket_owners)
-    evtx_names=sorted(n for n in evidence.manifest if n.startswith("Event Viewer/") and n.count("/")==1 and n.lower().endswith(".evtx"))
-    for name in evtx_names[:12]:
-        parse(name,windows_events)
-    if len(evtx_names)>12:
-        limited=True
-        warnings.append({"reason":"EVTX channel cap reached"})
+        parse("network/socket-owners.jsonl",socket_owners)
     pids=collections.defaultdict(list)
     for ev in events:
         if ev["type"]=="process":
@@ -290,7 +327,7 @@ def build_timeline(evidence):
             break
     events.sort(key=lambda e:(e["timestamp"],e["id"]))
     warnings.append({"reason":"Browser databases and timezone-ambiguous classic logs are not decoded; EVTX and socket ownership are bounded subsets. No absence-of-compromise inference."})
-    return {"schema":"artifacthog.timeline/1","analysis_version":__version__,"analysis_limited":limited,"coverage":coverage,"platform":evidence.info["platform"],"evidence_sha256":evidence.info["input_sha256"],
+    return {"schema":"artifacthog.timeline/1","analysis_version":__version__,"analysis_limited":limited,"collection_limited":collection_limited,"coverage":coverage,"platform":evidence.info["platform"],"evidence_sha256":evidence.info["input_sha256"],
             "manifest_sha256":evidence.manifest_digest,"collection_status":evidence.meta.get("Status"),
             "digest_compared":bool(evidence.info.get("digest_compared")),"status_validated":evidence.info.get("status_validated") is True,"outcomes":dict(counts),
             "events":events,"correlations":correlations,"warnings":warnings}
@@ -311,6 +348,6 @@ def main(argv=None):
         print(f"Timeline: {len(result['events'])} events, {len(result['correlations'])} candidate correlations")
     except (ValueError,OSError,TimeoutError) as e:
         parser.exit(1,f"Analysis failed: {e}\n")
-    return 0
+    return 2 if result["analysis_limited"] or result["collection_limited"] else 0
 if __name__=="__main__":
     raise SystemExit(main())

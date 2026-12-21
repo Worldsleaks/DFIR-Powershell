@@ -83,7 +83,8 @@ class CaseCatalog:
                 state=row.get("Status")
                 counts[state if state in KNOWN_OUTCOMES else "Other"]+=1
             return {"platform":e.info["platform"],"sealed_members":len(e.manifest),"outcomes":dict(counts),
-                "collection_status":e.meta.get("Status"),"evidence_sha256":e.info["input_sha256"],
+                "collection_status":e.meta.get("Status") if e.meta.get("Status") in ("Partial","CompletedWithRecordedOutcomes") else "Unknown",
+                "collection_limited":e.meta.get("Status")=="Partial" or bool(counts["Partial"] or counts["Failed"]),"evidence_sha256":e.info["input_sha256"],
                 "external_digest_compared":bool(e.info.get("digest_compared")),"status_validated":e.info.get("status_validated") is True,
                 "limitation":"Collection outcomes are not evidence of absence of compromise."}
         return self._query(case_id,summary)
@@ -96,7 +97,7 @@ class CaseCatalog:
         return {"id":ev["id"],"timestamp":ev["timestamp"],"time_basis":ev["time_basis"],"type":ev["type"],
                 "source":{"artifact":artifact if artifact in FIXED_ARTIFACTS else "windows_event_log" if ev["type"]=="windows_event" else "classic_log",
                           "sha256":src["sha256"],"record":src["record"]},
-                "fields":{k:v for k,v in ev["fields"].items() if k in {"pid","ppid","event_id","record_id","local_port","remote_port"} and isinstance(v,int)}}
+                "fields":{k:v for k,v in ev["fields"].items() if k in {"pid","ppid","event_id","record_id","local_port","remote_port"} and type(v) is int}}
 
     def search_timeline(self,case_id,start_utc=None,end_utc=None,event_type=None,limit=50,offset=0):
         if type(limit) is not int or not 1<=limit<=100 or type(offset) is not int or not 0<=offset<=20000 or (event_type is not None and event_type not in TYPES):
@@ -111,7 +112,7 @@ class CaseCatalog:
             return {"events":[self._event(x) for x in matches[offset:offset+limit]],"matched":len(matches),
                     "offset":offset,"next_offset":offset+limit if len(matches)>offset+limit else None,
                     "truncated":len(matches)>offset+limit,"analysis_warning_count":len(t["warnings"]),
-                    "analysis_limited":t["analysis_limited"],"analysis_version":__version__,
+                    "analysis_limited":t["analysis_limited"],"collection_limited":t["collection_limited"],"analysis_version":__version__,
                     "evidence_sha256":t["evidence_sha256"],"limitation":"Bounded parsed subset; snapshot observations are not source event times."}
         return self._query(case_id,search)
 
@@ -124,8 +125,8 @@ class CaseCatalog:
                 if ev["id"]==event_id:
                     links=[{k:c[k] for k in ("from","to","type","confidence")} for c in timeline["correlations"] if event_id in (c["from"],c["to"])]
                     return {"event":self._event(ev),"candidate_correlations":links[:100],"correlations_truncated":len(links)>100,
-                            "analysis_version":__version__,"analysis_limited":timeline["analysis_limited"],"evidence_sha256":timeline["evidence_sha256"],"limitation":"PID associations are tentative; use local report for original artifact paths."}
-            return {"found":False}
+                            "analysis_version":__version__,"analysis_limited":timeline["analysis_limited"],"collection_limited":timeline["collection_limited"],"evidence_sha256":timeline["evidence_sha256"],"limitation":"PID associations are tentative; use local report for original artifact paths."}
+            return {"found":False,"analysis_version":__version__,"evidence_sha256":timeline["evidence_sha256"],"analysis_limited":timeline["analysis_limited"],"collection_limited":timeline["collection_limited"]}
         return self._query(case_id,lookup)
 
 def build_server(catalog):
