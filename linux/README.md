@@ -65,6 +65,9 @@ The Linux CI builds amd64, arm64, ppc64le and s390x and exercises the amd64 bina
 |---|---:|---|
 | --out | . | Parent evidence directory; each run makes a new private child |
 | --case-id | empty | Case identifier, metadata only |
+| --profile | standard | quick, standard or deep; explicit options override defaults |
+| --max-duration | 10m | Collection deadline, excluding sealing |
+| --include-socket-owners | false | Opt in to bounded same-namespace socket inode/PID snapshots |
 | --skip-archive | false | Preserve sealed directory without ZIP |
 | --skip-logs | false | Skip journal, kernel messages and classic log tails; who/last still run |
 | --include-command-lines | false | Opt in to process arguments, which may contain secrets |
@@ -76,6 +79,12 @@ The Linux CI builds amd64, arm64, ppc64le and s390x and exercises the amd64 bina
 | --journal-lines | 10000 | Max journal entries |
 | --max-processes | 20000 | Max visible process records considered |
 | --version | | Print version/architecture |
+
+Profile defaults: quick 64 MiB total / 4 MiB per artifact / 2 minutes
+(logs skipped by default); standard 256 / 16 MiB / 10 minutes; deep
+1024 / 64 MiB / 30 minutes and a 168-hour journal lookback. No profile
+automatically enables sensitive command lines or socket ownership. See the
+[English user guide](../analyst/USER_GUIDE.md).
 
 For a smaller live response run:
 

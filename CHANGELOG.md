@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.11.0-rc.2 (forensic reliability and documentation)
+
+- Harden regular-file reads, POSIX descriptor-relative directory traversal, strict metadata JSON and ZIP/manifest membership consistency.
+- Validate CSV headers, Windows PID/port/connection and installation rows; reject duplicate Linux JSONL keys and noninteger PIDs; parse only the verified platform.
+- Propagate collection and analysis limitations to timeline, HTML/JSON reports, exports, comparisons, Sigma, MISP, integration planning and MCP; nonfatal limited outputs return 2.
+- Use three-valued Sigma evaluation for missing fields and field references and report rule-level evaluation counts.
+- Detect malformed SecOps responses, incomplete HTTP responses, uninformative GTI reputation and invalid/duplicate MISP matching IDs; hash offline intelligence exports.
+- Add an English end-to-end user guide, package it with the analyst distribution and document profile settings, custody, integrations, troubleshooting and staged enterprise validation.
+- Add nine regression tests; collectors and verifier versions remain unchanged.
+
 ## 3.11.0-rc.1 (integrated source candidate)
 
 - 3.8: Authenticated MISP attribute REST search, exact typed matches and response hashes.

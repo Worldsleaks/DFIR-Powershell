@@ -2,6 +2,7 @@
 import argparse
 import datetime as dt
 import hashlib
+import http.client
 import ipaddress
 import json
 import os
@@ -100,6 +101,12 @@ def request_json(url,headers,body=None):
             if response.status!=200:raise RemoteFailure(response.status,"unexpected_response")
             if response.headers.get("Content-Encoding","identity").lower()!="identity":
                 raise RemoteFailure(response.status,"unsupported_encoding")
+            declared=response.headers.get("Content-Length")
+            if declared is not None:
+                if not re.fullmatch(r"[0-9]{1,18}",str(declared)):
+                    raise RemoteFailure(200,"invalid_content_length")
+                declared=int(declared)
+                if declared>MAX_RESPONSE:raise RemoteFailure(200,"response_limit")
             deadline=time.monotonic()+30
             chunks=[];size=0
             while True:
@@ -109,6 +116,7 @@ def request_json(url,headers,body=None):
                 size+=len(chunk)
                 if size>MAX_RESPONSE:raise RemoteFailure(response.status,"response_limit")
                 chunks.append(chunk)
+            if declared is not None and size!=declared:raise RemoteFailure(200,"incomplete_response")
             data=b"".join(chunks)
             try:
                 obj=json.loads(data,object_pairs_hook=reject_duplicate,parse_constant=reject_constant)
@@ -119,7 +127,7 @@ def request_json(url,headers,body=None):
         status=error.code;error.close()
         reason={401:"authentication_failed",403:"access_denied",404:"not_found",429:"rate_limited"}.get(status,"http_error")
         raise RemoteFailure(status,reason) from None
-    except (OSError,TimeoutError) as error:
+    except (OSError,TimeoutError,http.client.HTTPException) as error:
         raise RemoteFailure(None,"transport_failed") from None
 
 def clean(value,limit=128):
@@ -154,15 +162,19 @@ def misp_lookup(items,base,key,transport=request_json):
                 response=obj.get("response",obj)
                 attrs=response.get("Attribute") if isinstance(response,dict) else None
                 if not isinstance(attrs,list):raise RemoteFailure(200,"invalid_schema")
-                hit=[];bad=False
+                hit=[];bad=False;seen=set()
                 for a in attrs[:MISP_LIMIT]:
                     if not isinstance(a,dict):bad=True;continue
                     if a.get("deleted") in (True,1,"1"):continue
                     try:actual=indicator(kind+":"+str(a.get("value","")),True)
                     except ValueError:bad=True;continue
                     if actual!=(kind,value) or a.get("type")!=typ:continue
-                    hit.append({"attribute_id":number_id(a.get("id")),"event_id":number_id(a.get("event_id")),
-                                "to_ids":a.get("to_ids") in (True,1,"1")})
+                    aid,eid=number_id(a.get("id")),number_id(a.get("event_id"))
+                    if aid is None or eid is None:bad=True;continue
+                    if (aid,eid) in seen:continue
+                    seen.add((aid,eid))
+                    flag=a.get("to_ids")
+                    hit.append({"attribute_id":aid,"event_id":eid,"to_ids":True if flag in (True,1,"1") else False if flag in (False,0,"0") else None})
                 partial=bad or len(attrs)>=MISP_LIMIT
                 limited|=partial
                 results.append({**record,"status":"partial" if partial else ("matched" if hit else "no_match"),
@@ -184,6 +196,8 @@ def gti_lookup(items,key,transport=request_json,include_context=False):
             obj,digest=transport(url,headers)
             data=obj.get("data")
             if not isinstance(data,dict) or not isinstance(data.get("attributes"),dict):raise RemoteFailure(200,"invalid_schema")
+            if "type" in data and data["type"]!={"ip":"ip_address","domain":"domain","sha256":"file"}[kind]:
+                raise RemoteFailure(200,"invalid_schema")
             attrs=data["attributes"]
             identifier=data.get("id")
             try:actual=indicator(kind+":"+str(identifier),False)
@@ -201,7 +215,9 @@ def gti_lookup(items,key,transport=request_json,include_context=False):
                 score=assessment.get("threat_score")
                 if isinstance(score,dict):score=score.get("value")
                 if uint(score,100) is not None:selected["threat_score"]=score
-            entry={**record,"status":"found","last_analysis_stats":stats,"last_analysis_date":uint(attrs.get("last_analysis_date")),
+            available=bool(stats or selected)
+            limited|=not available
+            entry={**record,"status":"found" if available else "reputation_unavailable","reputation_available":available,"last_analysis_stats":stats,"last_analysis_date":uint(attrs.get("last_analysis_date")),
                 "gti_assessment":selected or None,"response_sha256":digest}
             results.append(entry)
             if include_context:
@@ -256,10 +272,14 @@ def secops_lookup(items,project,region,instance,start,end,limit,key,transport=re
     url+="?"+urllib.parse.urlencode({"query":query,"timeRange.startTime":start,"timeRange.endTime":end,"limit":limit,"queryDialect":"YL2"})
     try:
         obj,digest=transport(url,{"Authorization":"Bearer "+key})
+        if set(obj)-{"events","moreDataAvailable","stats"} or ("stats" in obj and not isinstance(obj["stats"],dict)):
+            raise RemoteFailure(200,"invalid_schema")
+        if "events" not in obj and obj.get("stats"):
+            raise RemoteFailure(200,"invalid_schema")
         events=obj.get("events",[])
         if not isinstance(events,list) or ("moreDataAvailable" in obj and type(obj["moreDataAvailable"]) is not bool):
             raise RemoteFailure(200,"invalid_schema")
-        results=[];omitted=0
+        results=[];omitted=max(0,len(events)-limit)
         for ev in events[:limit]:
             if not isinstance(ev,dict) or not isinstance(ev.get("udm",ev),dict):omitted+=1;continue
             udm=ev.get("udm",ev);meta=udm.get("metadata")
@@ -300,7 +320,7 @@ def case_candidates(timeline,include_private=False,selected=None):
             if len(row["references"])<20:row["references"].append({"event_id":event["id"],"observed_field":field,"source":event["source"]})
             else:limited=True
     return {"evidence_sha256":timeline["evidence_sha256"],"candidates":sorted(candidates.values(),key=lambda x:x["indicator"]),
-            "omitted_noneligible_observations":omitted,"limited":limited or timeline["analysis_limited"]}
+            "omitted_noneligible_observations":omitted,"limited":limited or timeline["analysis_limited"] or timeline.get("collection_limited",False)}
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)

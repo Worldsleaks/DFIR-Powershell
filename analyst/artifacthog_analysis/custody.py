@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
-from .evidence import Evidence, safe_output, is_link
+from .evidence import Evidence, safe_output, is_link, open_regular
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,Ed25519PublicKey
 from cryptography.exceptions import InvalidSignature
@@ -13,7 +13,7 @@ from cryptography.exceptions import InvalidSignature
 def small_file(path,cap=16384):
     p=Path(path)
     if is_link(p) or not p.is_file():raise ValueError("provide a regular local file")
-    with p.open("rb") as f:data=f.read(cap+1)
+    with open_regular(p,cap=cap) as f:data=f.read(cap+1)
     if len(data)>cap:raise ValueError("key/signature file exceeds limit")
     return data
 
@@ -68,7 +68,7 @@ def decrypt(source,age,identity,output,verifier,expected=None):
         key=Path(tmp)/"identity.txt";fd=os.open(key,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,"w",encoding="ascii") as f:f.write(lines[0]+"\n")
         target=Path(tmp)/"plaintext.zip"
-        with src.open("rb") as stream:age_run(binary,["-d","-i",str(key)],stream,target)
+        with open_regular(src,cap=66*1024**3) as stream:age_run(binary,["-d","-i",str(key)],stream,target)
         with Evidence(target,verifier,expected) as e:
             if e.zip is None:raise ValueError("decrypted file is not a verified ZIP")
         os.link(target,dest)

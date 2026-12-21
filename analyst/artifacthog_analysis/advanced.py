@@ -48,7 +48,7 @@ def main(argv=None):
                 timeline=build_timeline(evidence)
                 if a.command=="export":
                     from .export import write_exports
-                    write_exports(timeline,a.output,a.evidence);return 0
+                    write_exports(timeline,a.output,a.evidence);return 2 if timeline["analysis_limited"] or timeline["collection_limited"] else 0
                 if a.command=="sigma":
                     from .sigma import evaluate
                     result=evaluate(timeline,a.rule)

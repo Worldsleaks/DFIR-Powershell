@@ -67,6 +67,23 @@ def get_field(fields,field):
     if v is None and field=="ProcessName":v=fields.get("name")
     return v
 
+def tri_all(values):
+    unknown = False
+    for value in values:
+        if value is False: return False
+        if value is None: unknown = True
+    return None if unknown else True
+
+def tri_any(values):
+    unknown = False
+    for value in values:
+        if value is True: return True
+        if value is None: unknown = True
+    return None if unknown else False
+
+def tri_not(value):
+    return None if value is None else not value
+
 def compile_field(key,vals):
     field,*mods=key.split("|")
     allowed={"contains","startswith","endswith","all","cased","cidr","gt","gte","lt","lte","fieldref"}
@@ -91,7 +108,7 @@ def compile_field(key,vals):
     elif mode=="fieldref":
         if any(not isinstance(v,str) or v not in FIELDS for v in vals):raise ValueError("unknown field reference")
         def compare(a,b):
-            if a is None or b is None or type(a)!=type(b):return False
+            if a is None or b is None or a=="" or b=="" or type(a)!=type(b):return None
             if type(a) is str:return a==b if cased else a.casefold()==b.casefold()
             return a==b
         tests=[lambda actual,fields,v=v:compare(actual,get_field(fields,v)) for v in vals]
@@ -101,8 +118,8 @@ def compile_field(key,vals):
         tests=[lambda actual,fields,fn=fn:fn(str(actual)) for fn in funcs]
     def predicate(fields):
         actual=get_field(fields,field)
-        if actual is None or actual=="":return False
-        return (all if "all" in mods else any)(test(actual,fields) for test in tests)
+        if actual is None or actual=="":return None
+        return (tri_all if "all" in mods else tri_any)(test(actual,fields) for test in tests)
     return predicate
 
 def condition_parser(cond,selections):
@@ -113,7 +130,7 @@ def condition_parser(cond,selections):
         if i>=len(tokens):raise ValueError("incomplete condition")
         tok=tokens[i];i+=1
         if tok=="not":
-            p=atom();return lambda f:not p(f)
+            p=atom();return lambda f:tri_not(p(f))
         if tok=="(":
             p=expr("or",lambda:expr("and",atom))
             if i>=len(tokens) or tokens[i]!=")":raise ValueError("unbalanced condition")
@@ -128,7 +145,7 @@ def condition_parser(cond,selections):
             else:raise ValueError("invalid selection pattern")
             if not names:raise ValueError("selection pattern matches nothing")
             predicates=[selections[k] for k in names]
-            return lambda f:(all if tok=="all" else any)(p(f) for p in predicates)
+            return lambda f:(tri_all if tok=="all" else tri_any)(p(f) for p in predicates)
         if tok not in selections:raise ValueError("unsupported condition token")
         return selections[tok]
     def expr(op,sub):
@@ -136,7 +153,7 @@ def condition_parser(cond,selections):
         operands=[sub()]
         while i<len(tokens) and tokens[i]==op:
             i+=1;operands.append(sub())
-        return lambda f:(all if op=="and" else any)(p(f) for p in operands)
+        return lambda f:(tri_all if op=="and" else tri_any)(p(f) for p in operands)
     pred=expr("or",lambda:expr("and",atom))
     if i!=len(tokens):raise ValueError("unsupported trailing condition")
     return pred
@@ -161,20 +178,24 @@ def compile_rule(rule):
         for mapping in items:
             if not isinstance(mapping,dict) or not 1<=len(mapping)<=15:raise ValueError("unsupported selection")
             tests=[compile_field(key,vals) for key,vals in mapping.items()]
-            predicates.append(lambda f,tests=tests:all(test(f) for test in tests))
-        selections[name]=lambda f,predicates=predicates:any(p(f) for p in predicates)
+            predicates.append(lambda f,tests=tests:tri_all(test(f) for test in tests))
+        selections[name]=lambda f,predicates=predicates:tri_any(p(f) for p in predicates)
     conditions=detection.get("condition")
     conditions=conditions if isinstance(conditions,list) else [conditions]
     if not 1<=len(conditions)<=5:raise ValueError("invalid condition list")
     preds=[condition_parser(cond,selections) for cond in conditions]
-    def matches(event,platform):
+    def eligible(event,platform):
         if platform.lower()!=product:return False
         f=event["fields"];kind=event["type"];channel=f.get("channel","").lower();eid=f.get("event_id")
         if category in CATEGORIES and not (kind=="windows_event" and (channel,eid) in CATEGORIES[category]):return False
         if category=="process_snapshot" and kind!="process":return False
         if category=="network_connection" and not (kind=="network_connection" or (kind=="windows_event" and channel=="microsoft-windows-sysmon/operational" and eid==3)):return False
         if service and (kind!="windows_event" or channel!=CHANNELS[service]):return False
-        return any(pred(f) for pred in preds)
+        return True
+    def matches(event,platform):
+        if not eligible(event,platform):return False
+        return tri_any(pred(event["fields"]) for pred in preds)
+    matches.eligible=eligible
     return matches
 
 def attack_tags(rule):
@@ -204,15 +225,22 @@ def evaluate(timeline,paths):
         metadata={"rule_index":i+1,"rule_sha256":digest,"rule_id":rule_id,"title":rule["title"][:256],
             "level":rule.get("level") if rule.get("level") in ("informational","low","medium","high","critical") else None,
             "attack_techniques":techniques,"attack_tactics":tactics}
-        rules.append(metadata)
+        stats={"evaluated_events":0,"eligible_events":0,"unknown_events":0,"matched_events":0}
+        rules.append({**metadata,"evaluation":stats})
         for event in timeline["events"]:
             if budget<=0 or len(matches)>=5000:limited=True;break
             budget-=1
-            if pred(event,timeline["platform"]):
+            stats["evaluated_events"]+=1
+            if not pred.eligible(event,timeline["platform"]):continue
+            stats["eligible_events"]+=1
+            outcome=pred(event,timeline["platform"])
+            if outcome is None:stats["unknown_events"]+=1
+            if outcome is True:
+                stats["matched_events"]+=1
                 matches.append({**metadata,"event_id":event["id"],"source":event["source"]})
                 technique_hits.update(techniques);tactic_hits.update(tactics)
         if limited:break
     return {"schema":"artifacthog.sigma/1","evidence_sha256":timeline["evidence_sha256"],"matches":matches,"rules":rules,
         "attack_summary":{"technique_match_counts":dict(sorted(technique_hits.items())),"tactic_match_counts":dict(sorted(tactic_hits.items()))},
-        "unsupported_rules":unsupported,"limited":limited or timeline["analysis_limited"],
-        "limitation":"Restricted local Sigma subset; ATT&CK tags are rule-declared (not independently validated); missing fields do not establish absence of activity."}
+        "unsupported_rules":unsupported,"limited":limited or timeline["analysis_limited"] or timeline.get("collection_limited",False) or any(r["evaluation"]["unknown_events"] for r in rules),
+        "limitation":"Restricted local Sigma subset; ATT&CK tags are rule-declared (not independently validated); missing fields propagate unknown through negation and quantifiers; only definite matches are emitted."}

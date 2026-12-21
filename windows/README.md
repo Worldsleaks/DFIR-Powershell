@@ -33,11 +33,28 @@ For authorized, current-account browser history snapshots only, add `-IncludeBro
 
 ArtifactHog remains a standalone script. In a Defender for Endpoint Live Response session, use the authorized script-library and file-retrieval workflow subject to tenant restrictions; verify available cmdlets, execution-account context, output location, archive size and exit status in a lab first. It does not automatically transmit the resulting evidence.
 
+## Profiles and resource controls
+
+| Profile | Total / per-artifact target | Collection duration | Event-log lookback |
+|---|---:|---:|---:|
+| Quick | 64 / 16 MiB | 120 s | EVTX skipped |
+| Standard | 512 / 128 MiB | 600 s | 48 h |
+| Deep | 2048 / 512 MiB | 1800 s | 168 h |
+
+Use `-Profile Quick|Standard|Deep`, with optional `-MaxTotalMiB`,
+`-MaxArtifactMiB`, `-MaxDurationSeconds`, `-EventLogHours` and
+`-CancelFile` overrides. The limits are soft targets checked cooperatively,
+not hard resource guarantees; a native call can exceed the targets before
+the next check. Creating the operator-controlled cancel file requests
+cancellation. `-IncludeCommandLines` and `-IncludeBrowserHistory` are
+separate sensitive opt-ins; no profile enables either implicitly.
+See the [English user guide](../analyst/USER_GUIDE.md).
+
 ## Artifact coverage
 
 | Collector | Output |
 |---|---|
-| System and processes | Computer information, process IDs, parent IDs, creation times, command lines, services |
+| System and processes | Computer information, process IDs, parent IDs, creation times, opt-in command lines, services |
 | Network | TCP connections, IPs, interface configuration, DNS cache, firewall rule inventory, SMB shares and current-account mount points |
 | Software | Machine/current-account uninstall registry entries; MSI install events from the preceding 30 days |
 | Persistence and accounts | Scheduled task configuration, local users, built-in administrator group members (SID-based), RDP sessions |

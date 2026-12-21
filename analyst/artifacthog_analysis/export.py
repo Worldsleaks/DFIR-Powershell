@@ -29,7 +29,7 @@ def write_exports(timeline,path,evidence_path):
         with exclusive(out/name) as f:
             for e in timeline["events"]:f.write(json.dumps(fn(e),ensure_ascii=True)+"\n")
     with exclusive(out/"coverage.json") as f:
-        json.dump({k:timeline[k] for k in ("schema","analysis_version","analysis_limited","coverage","outcomes","evidence_sha256","warnings")},f)
+        json.dump({k:timeline[k] for k in ("schema","analysis_version","analysis_limited","collection_limited","coverage","outcomes","evidence_sha256","warnings")},f)
     with exclusive(out/"SHA256SUMS") as f:
         for name in ("timesketch.csv","timesketch.jsonl","ecs.ndjson","coverage.json"):
             with (out/name).open("rb") as stream:digest=hashlib.file_digest(stream,"sha256").hexdigest()
