@@ -33,7 +33,8 @@ def main():
         or validation["scenarios"][-1].get("frozen_evtx_checked")!=(expected_host=="Windows")
         or validation["scenarios"][-1].get("binary_sha256")!=digest(a.binary)
         or validation["scenarios"][-1].get("artifact_catalog_checked") is not True
-            or validation["scenarios"][-1].get("linux_replay_checked") is not True):
+            or validation["scenarios"][-1].get("linux_replay_checked") is not True
+            or validation["scenarios"][-1].get("ai_export_checked") is not True):
         raise ValueError("native forensic campaign did not pass")
     a.output.mkdir()
     shutil.copyfile(a.binary,a.output/name)

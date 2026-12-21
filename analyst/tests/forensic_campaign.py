@@ -148,9 +148,21 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             copy=base/"review-copy"
             subprocess.run([str(desktop),"catalog",str(windows),"--verifier",str(verifier),"--sha256",sources[0][1],"--select",SERVICE,"--output",str(copy),"--acknowledge-raw"],check=True,timeout=60)
             require(sha(copy/"artifact.csv")==sha(windows/SERVICE),"frozen review copy differs")
+            ai=base/"ai-ready"
+            proc=subprocess.run([str(desktop),"ai-export",str(archive),"--verifier",str(verifier),
+                                 "--sha256",sources[1][1],"--output",str(ai),"--chunk-records","2"],timeout=120)
+            require(proc.returncode in (0,2) and not (ai/"INCOMPLETE").exists(),"frozen AI export failed")
+            listing=(ai/"SHA256SUMS").read_text(encoding="ascii").splitlines()
+            found=set()
+            for line in listing:
+                checksum,name=line.split("  ",1);require(sha(ai/name)==checksum,"AI derivative checksum mismatch");found.add(name)
+            require(found=={p.name for p in ai.iterdir() if p.name!="SHA256SUMS"},"AI derivative inventory incomplete")
+            auth=list(ai.glob("authentication_*.jsonl"))
+            require(len(auth)>1,"AI authentication chunks missing")
+            require(all("SYNTHETIC_SECRET" not in p.read_text(encoding="ascii") and "192.0.2.10" not in p.read_text(encoding="ascii") for p in auth),"AI privacy policy failed")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True)
     return results
 
 def main():

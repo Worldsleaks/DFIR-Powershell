@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.18.0 — AI-ready evidence engine
+
+- Independent offline `ai-export` CLI and frozen desktop entry; verified JSONL chunks grouped by forensic category, with context in every chunk.
+- Original and derived hashes, complete recorded-outcome coverage, parsed/exported counts, explicit omissions and per-source references.
+- Larger bounded streaming event export, no global in-memory timeline, typed inventory adapters, opt-in selected real identifiers; default within-export pseudonyms.
+- Bilingual AI guidance, source package and schema documentation. No automatic uploads or enrichment.
+
+
 ## 3.17.0 — collector expansion
 
 - Linux structured journal (legacy fallback), bounded numeric/date rotations, CPU tick samples linked by PID/start time, boot/cgroup context and restricted systemd directives.

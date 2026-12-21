@@ -80,7 +80,7 @@ def source_rows(data, required):
     for i, row in enumerate(reader, 2):
         yield i, None if None in row or any(v is None for v in row.values()) else row
 
-def build_timeline(evidence):
+def build_timeline(evidence, *, event_sink=None, event_budget=None):
     events, warnings, correlations = [], [], []
     limited=False
     coverage={}
@@ -100,17 +100,23 @@ def build_timeline(evidence):
     if not default_time:
         raise ValueError("acquisition has no valid UTC observation timestamp")
 
-    source_limit=MAX_EVENTS
+    ceiling=MAX_EVENTS if event_budget is None else event_budget
+    if type(ceiling) is not int or not 1<=ceiling<=500000: raise ValueError("invalid event budget")
+    source_limit=ceiling
+    event_count=0
     remaining_sources=0
     def add(name, row, kind, event_time=None, fields=None, time_basis=None):
-        if len(events) >= min(MAX_EVENTS,source_limit):
+        nonlocal event_count
+        if event_count >= min(ceiling,source_limit):
             raise AnalysisLimitError("event cap reached")
         # No raw messages, command-line arguments, browser contents or account credentials.
         source = {"artifact": name, "record": row, "sha256": evidence.manifest[name][1]}
-        event = {"id": f"e{len(events)+1:06d}", "timestamp": event_time or observed.get(name) or default_time,
+        event = {"id": f"e{event_count+1:06d}", "timestamp": event_time or observed.get(name) or default_time,
                  "time_basis": time_basis or ("source" if event_time else "collector_end_observation"),
                  "type": kind, "source": source, "fields": fields or {}}
-        events.append(event)
+        if event_sink is None: events.append(event)
+        else: event_sink(event)
+        event_count+=1
 
     def parse(name, parser):
         nonlocal limited, source_limit, remaining_sources
@@ -118,10 +124,10 @@ def build_timeline(evidence):
             if name in states:
                 coverage[name] = {"events":0,"status":"not_collected","collection_status":states[name]}
             return
-        before=len(events)
+        before=event_count
         # Distribute the remaining budget across sources; unused quota carries forward.
         # With enough events, every present source gets at least one slot.
-        share=max(1,(MAX_EVENTS-before)//max(1,remaining_sources))
+        share=max(1,(ceiling-before)//max(1,remaining_sources))
         source_limit=before+share
         remaining_sources-=1
         warning_count=len(warnings)
@@ -138,7 +144,7 @@ def build_timeline(evidence):
                     warnings.append({"artifact": name, "reason": "parser or analysis limit; some records may be omitted"})
         except AnalysisLimitError:
             warnings.append({"artifact":name,"reason":"analysis byte budget exceeded"})
-        coverage[name]["events"]=len(events)-before
+        coverage[name]["events"]=event_count-before
         if len(warnings)>warning_count:
             coverage[name]["status"]="limited"
             limited=True
@@ -425,7 +431,7 @@ def build_timeline(evidence):
     return {"schema":"artifacthog.timeline/1","analysis_version":__version__,"analysis_limited":limited,"collection_limited":collection_limited,"coverage":coverage,"platform":evidence.info["platform"],"evidence_sha256":evidence.info["input_sha256"],
             "manifest_sha256":evidence.manifest_digest,"collection_status":evidence.meta.get("Status"),
             "digest_compared":bool(evidence.info.get("digest_compared")),"status_validated":evidence.info.get("status_validated") is True,"outcomes":dict(counts),
-            "events":events,"correlations":correlations,"warnings":warnings}
+            "event_count":event_count,"events":events,"correlations":correlations,"warnings":warnings}
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)

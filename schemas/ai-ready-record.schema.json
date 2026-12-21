@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Worldsleaks/ArtifactHog/schemas/ai-ready-record.schema.json",
+  "title": "ArtifactHog AI-ready JSONL record",
+  "type": "object",
+  "required": ["schema", "record_kind", "category"],
+  "properties": {
+    "schema": {"const": "artifacthog.ai_ready/1"},
+    "record_kind": {"enum": ["chunk_context", "event", "inventory", "indicator_observation"]},
+    "category": {"enum": ["identity", "processes", "network", "authentication", "persistence", "execution", "software", "system", "indicators"]},
+    "evidence": {
+      "type": "object",
+      "required": ["artifact_id", "name", "record", "sha256", "collection_status"],
+      "properties": {
+        "artifact_id": {"type": "string", "pattern": "^a-[a-f0-9]{24}$"},
+        "name": {"type": ["string", "null"]},
+        "record": {"type": "integer", "minimum": 1},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "collection_status": {"type": "string"}
+      }
+    },
+    "timestamp_utc": {"type": ["string", "null"]},
+    "fields": {"type": "object"},
+    "time_basis": {"type": "string"}
+  },
+  "allOf": [
+    {"if": {"properties": {"record_kind": {"const": "event"}}}, "then": {"required": ["event_id", "event_type", "timestamp_utc", "time_basis", "fields", "evidence"]}},
+    {"if": {"properties": {"record_kind": {"const": "inventory"}}}, "then": {"required": ["evidence", "fields"]}},
+    {"if": {"properties": {"record_kind": {"const": "indicator_observation"}}}, "then": {"required": ["evidence", "value", "maliciousness"]}},
+    {"if": {"properties": {"record_kind": {"const": "chunk_context"}}}, "then": {"required": ["export_id", "platform", "manifest_sha256", "notice"]}}
+  ]
+}

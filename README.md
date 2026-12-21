@@ -17,6 +17,20 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
+**3.18.0 source — forensic reliability, expanded collection and AI-ready evidence.** The
+download links below refer to the last verified 3.16.2 release until the new
+release campaign completes. Do not infer native validation from the source version.
+
+- 3.16.3: verified streaming for larger artifacts, fair source quotas, explicit
+  unavailable outcomes and recent logs in Quick.
+- 3.17.0: structured Linux journal, bounded rotations, CPU sampling; expanded
+  Windows EVTX, UDP, network and persistence inventories.
+- 3.18.0: headless, offline, independently usable JSONL derivatives with
+  per-record provenance, coverage, configurable chunks and privacy controls.
+
+See the [AI-ready export guide](analyst/AI_READY_GUIDE.md) for ChatGPT, Antigravity
+or other approved AI workflows. No automatic transfer or external AI dependency.
+
 [![Stable release](https://img.shields.io/github/v/release/Worldsleaks/ArtifactHog)](https://github.com/Worldsleaks/ArtifactHog/releases/latest)
 [![Native desktop CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml)
 
@@ -210,7 +224,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.16.2) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.18.0 source) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst
