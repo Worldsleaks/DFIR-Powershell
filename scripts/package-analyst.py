@@ -4,10 +4,10 @@ import hashlib
 from pathlib import Path
 import zipfile
 
-FILES = ["README.md","USER_GUIDE.md","CASE_GUIDE.md","requirements-mcp.txt","requirements-analysis.txt","artifacthog_analysis/__init__.py",
+FILES = ["README.md","USER_GUIDE.md","CASE_GUIDE.md","GUI_GUIDE.md","requirements-mcp.txt","requirements-analysis.txt","artifacthog_analysis/__init__.py",
          "artifacthog_analysis/evidence.py","artifacthog_analysis/timeline.py",
          "artifacthog_analysis/report.py","artifacthog_analysis/mcp_server.py",
-         *["artifacthog_analysis/"+name+".py" for name in ("advanced","evtx","sigma","misp","compare","custody","export","integrations","detections","casework","case_report")]]
+         *["artifacthog_analysis/"+name+".py" for name in ("advanced","evtx","sigma","misp","compare","custody","export","integrations","detections","casework","case_report","report_locale","gui_backend","gui")]]
 
 def package(source,dest):
     dest.mkdir()

@@ -48,10 +48,18 @@ Strict parsing and evidence reads, conservative Sigma unknown-state handling, ex
 | 3.13 | Eleven conservative evidence-linked persistence/anomaly rules, no automatic malicious verdict |
 | 3.16 | Executive/technical HTML, JSON/CSV findings and review history, SHA-256 inventory |
 
+## 3.14 (integrated 3.16.0-rc.2)
+
+Optional local Tk desktop workspace over the existing SQLite case API.
+English, Spanish and bilingual individual/case reports with canonical
+provenance and independent checksum inventories. No network listener or
+new MCP permissions.
+
 ## Next steps
 
 - Broader native EVTX test corpus, structured journal records, optional trusted timezone policy, richer Sigma mapping and live import validation against deployed DFIR platforms.
-- 3.14: local analyst GUI over the bounded case workflow. 3.15: read-only Microsoft Sentinel / Defender XDR integrations with explicit authorization and staged validation.
+- 3.15: read-only Microsoft Sentinel / Defender XDR integrations with explicit authorization and staged validation.
+- Manual native desktop usability and accessibility validation on representative Windows, Linux and macOS workstations.
 - Validate MISP, GTI and Google SecOps integrations with authorized staging tenants, supported account entitlements and representative schemas. Expand validated connectors only as needed.
 - Representative enterprise lab validation: Windows Server/MDE, systemd/auditd, container scope, restricted users, legacy kernels and native non-amd64 CPUs.
 - Independent forensic validation and documented custody procedures, privacy review, reproducibility, dependency lockfiles and security assessment.

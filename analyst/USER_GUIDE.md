@@ -1,6 +1,6 @@
 # ArtifactHog — Operator and analyst user guide
 
-**Suite 3.16.0-rc.1 (release candidate)**
+**Suite 3.16.0-rc.2 (release candidate)**
 
 This guide walks through a single authorized incident-response case from
 acquisition to reporting. ArtifactHog is a live-triage collector and bounded
@@ -299,7 +299,19 @@ No network or cloud service is required. Protect the derived database and
 outputs separately from original evidence; they are sensitive, not encrypted
 or cryptographically immutable. The existing MCP server remains read-only.
 
-## 9. Troubleshooting and production readiness
+## 9. Desktop workspace and report languages (3.14)
+
+See the [desktop and bilingual reporting guide](GUI_GUIDE.md). Run
+`python -m artifacthog_analysis.gui` in a desktop session with Python/Tk.
+Use the local SQLite case controls to import verified evidence, search events,
+review candidates, register local IOCs, run bounded cross-host correlation
+and generate English, Spanish or bilingual reports. Both the single-acquisition
+report and casework report commands accept `--language en|es|both`; English
+is the CLI default. The bilingual output contains separate en/es inventories
+and a final root SHA256SUMS. Original evidence, stable coded values and
+analyst notes are not translated.
+
+## 10. Troubleshooting and production readiness
 
 | Symptom | Recommended action |
 |---|---|

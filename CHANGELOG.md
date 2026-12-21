@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.16.0-rc.2 (3.14 desktop workspace and bilingual reports)
+
+- Add English, Spanish and bilingual variants for individual-acquisition and case-level reports; translate presentation, rule titles, recommendations and known generated warnings while preserving canonical fields, analyst notes and provenance.
+- Preserve flat output for single-language reports; bilingual output includes complete en/es report directories and a final recursive checksum inventory.
+- Add optional local Tkinter desktop with six functional case views, verified import, paginated event/finding queries, analyst reviews, local IOC registration, bounded correlation preview and multilingual reports. Background operations use the existing local case API; no web listener, network transfer or MCP write tools.
+- Include English desktop/report guide, six localization/backend regression tests and the mandatory native Linux/Xvfb smoke test in CI. Windows/macOS manual visual validation remains pending. Collector and verifier versions remain unchanged; milestone 3.15 remains pending.
+
 ## 3.16.0-rc.1 (integrated 3.10, 3.12, 3.13 and 3.16 source candidate)
 
 - Add a standard-library SQLite case index with transactional verified acquisition import, unique manifest/archive digest enforcement, host labels, indexed UTC event paging, local IP/SHA-256 IOC registration and append-only application review history.

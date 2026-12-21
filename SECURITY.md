@@ -40,3 +40,14 @@ Include affected version/commit, operating system, a minimal synthetic reproduct
 - Case CLI operations are local; no new MCP write tools, automated network
   transfers, containment or remediation. Executive reports minimize details
   but are not anonymized. Review all outputs before sharing.
+
+## Desktop and multilingual output
+
+- The optional Tk desktop invokes the same verified case API as the CLI in
+  a single worker, with explicit user selection of trusted verifier and source
+  evidence. It does not start a service, execute arbitrary commands, open
+  external URLs or add MCP write access. Do not force-close an active import.
+- Translations apply to report presentation and known generated messages,
+  never to canonical source fields, arbitrary evidence text or analyst notes.
+  Bilingual output is complete only after both child inventories and the root
+  checksum inventory have been written and verified.

@@ -13,6 +13,7 @@ from . import __version__
 from .detections import analyze, valid_ip
 from .evidence import Evidence, HEX, is_link, safe_output
 from .report import exclusive
+from .report_locale import LANGUAGES
 from .timeline import build_timeline, timestamp
 
 APP_ID=0x41484F47  # AHOG
@@ -327,6 +328,7 @@ def main(argv=None):
         if name=="review":
             cmd.add_argument("--finding-id",required=True);cmd.add_argument("--disposition",choices=REVIEW_STATES,required=True)
             cmd.add_argument("--analyst",required=True);cmd.add_argument("--note",required=True)
+        if name=="report":cmd.add_argument("--language",choices=LANGUAGES,default="en")
         if name in ("correlate","report"):
             cmd.add_argument("--output",required=True);cmd.add_argument("--window-seconds",type=int,default=3600)
             cmd.add_argument("--include-private-ip",action="store_true");cmd.add_argument("--source-only",action="store_true",help="limit time-based IP links to source timestamps; exact registered hash matches remain non-temporal")
@@ -359,7 +361,7 @@ def main(argv=None):
                         with exclusive(dest) as f:f.write(encode(result)+"\n")
                     else:
                         from .case_report import write_case_report
-                        result=write_case_report(db,dest,result)
+                        result=write_case_report(db,dest,result,a.language)
                     print(encode({"output_created":True,"limited":result["limited"]}))
                     return 2 if result["limited"] else 0
         print(encode(result))
