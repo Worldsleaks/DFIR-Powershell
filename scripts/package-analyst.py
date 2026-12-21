@@ -4,10 +4,10 @@ import hashlib
 from pathlib import Path
 import zipfile
 
-FILES = ["README.md","USER_GUIDE.md","CASE_GUIDE.md","GUI_GUIDE.md","MICROSOFT_GUIDE.md","LINUX_REPLAY_GUIDE.md","ARTIFACT_GUIDE.md","AI_READY_GUIDE.md","ENTERPRISE_GUIDE.md","DEEP_FORENSICS_GUIDE.md","ADVANCED_FORENSICS_GUIDE.md","EVIDENCE_QUALITY_GUIDE.md","ADAPTIVE_IR_GUIDE.md","VALIDATION.md","requirements-mcp.txt","requirements-analysis.txt","requirements-desktop.txt","desktop_entry.py","artifacthog_analysis/__init__.py",
+FILES = ["README.md","USER_GUIDE.md","CASE_GUIDE.md","GUI_GUIDE.md","MICROSOFT_GUIDE.md","LINUX_REPLAY_GUIDE.md","ARTIFACT_GUIDE.md","AI_READY_GUIDE.md","ENTERPRISE_GUIDE.md","DEEP_FORENSICS_GUIDE.md","ADVANCED_FORENSICS_GUIDE.md","EVIDENCE_QUALITY_GUIDE.md","ADAPTIVE_IR_GUIDE.md","MULTIHOST_GUIDE.md","VALIDATION.md","requirements-mcp.txt","requirements-analysis.txt","requirements-desktop.txt","desktop_entry.py","artifacthog_analysis/__init__.py",
          "artifacthog_analysis/evidence.py","artifacthog_analysis/timeline.py",
          "artifacthog_analysis/report.py","artifacthog_analysis/mcp_server.py",
-         *["artifacthog_analysis/"+name+".py" for name in ("advanced","evtx","sigma","misp","compare","custody","export","integrations","detections","casework","case_report","report_locale","gui_backend","gui","microsoft","linux_events","linux_replay","artifact_catalog","ai_export","enterprise","native_windows","web_events","derivatives","chronoforge_bridge","ai_review","registry_forensics","windows_native_api","application_events","hypothesis_review","evidence_quality","adaptive_ir")]]
+         *["artifacthog_analysis/"+name+".py" for name in ("advanced","evtx","sigma","misp","compare","custody","export","integrations","detections","casework","case_report","report_locale","gui_backend","gui","microsoft","linux_events","linux_replay","artifact_catalog","ai_export","enterprise","native_windows","web_events","derivatives","chronoforge_bridge","ai_review","registry_forensics","windows_native_api","application_events","hypothesis_review","evidence_quality","adaptive_ir","multihost")]]
 
 def package(source,dest):
     dest.mkdir()

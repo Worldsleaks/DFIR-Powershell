@@ -17,6 +17,8 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
+**3.33.0 — Multi-Host Forensic Investigation (source milestone; release validation pending).** Verified enterprise bundle lineage, per-acquisition adaptive review, clock-separated event references and conservative peer IP/content-hash candidates. [Multi-host guide](analyst/MULTIHOST_GUIDE.md).
+
 **3.32.0 stable — Adaptive Incident Response.** Offline, hash-verified scenario-based follow-up planning, review-only recommendations, bilingual outputs, additional collector presets and GUI/CLI access. All 22 release validation and publication jobs passed, with 21 uploaded assets. [Adaptive IR guide](analyst/ADAPTIVE_IR_GUIDE.md).
 
 **3.31.0 — previous stable Evidence Quality & AI Intelligence (integrated 3.27.1–3.31.0).** Sealed collection summaries, conservative source-family gap matrix, separate observation clocks, per-chunk temporal index and bilingual AI prompts; bounded additional Windows/Linux metadata and native Shell Link header reader. See the [Evidence Quality operator guide](analyst/EVIDENCE_QUALITY_GUIDE.md). All 22 release validation and publication jobs passed, including native Windows/Linux standalone campaigns and six Linux distribution families. The release includes 21 uploaded assets. See the guide for format and production validation limits.
@@ -236,7 +238,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.32.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.33.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst

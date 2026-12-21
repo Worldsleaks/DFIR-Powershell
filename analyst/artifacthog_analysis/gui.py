@@ -13,6 +13,7 @@ from .enterprise import build_bundle
 from .chronoforge_bridge import handoff
 from .ai_review import prepare
 from .adaptive_ir import plan as adaptive_plan, SCENARIOS
+from .multihost import investigate
 from .native_windows import inspect as inspect_native, KINDS
 
 try:
@@ -317,6 +318,7 @@ class Desktop:
         self.button(workflows,"Prepare AI review…",lambda:self.derived_workflow("AI review",prepare),requires_case=False).pack(side="left",padx=(0,8))
         self.button(workflows,"Windows artifact…",self.native_workflow,requires_case=False).pack(side="left")
         self.button(page,"Adaptive IR plan…",self.adaptive_workflow,requires_case=False).pack(anchor="w",pady=8)
+        self.button(page,"Multi-host investigation…",self.multihost_workflow,requires_case=False).pack(anchor="w",pady=8)
         ttk.Label(page,text="Open the HTML files manually from the output directory. Review data-handling rules before sharing; verify SHA256SUMS.",wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=10)
 
     def artifacts_tab(self,page):
@@ -593,6 +595,22 @@ class Desktop:
         def done(result):
             self.report_path=path;self.report_label.set(path+"\nReview actions: "+str(len(result["actions"]))+" • No execution authorized")
         self.run("Checking evidence quality and preparing an offline plan…",lambda:adaptive_plan(source,data["digest"],path,data["scenario"],data["families"].split(",") if data["families"] else ()),done)
+
+    def multihost_workflow(self):
+        source=filedialog.askdirectory(parent=self.root,title="Select an enterprise AI bundle",mustexist=True)
+        if not source:return
+        dialog=Dialog(self.root,"Multi-host investigation",[
+            ("digest","Recorded SHA256SUMS digest","","text"),
+            ("scenario","Investigation scenario","general",tuple(s for s in SCENARIOS if s!="custom")),
+            ("window","Peer correlation window (seconds)","1800","text")],
+            notice="Verify the outer and acquisition checksum inventories. Candidate relationships do not prove compromise or host identity. No collection or upload.")
+        if not dialog.result or not dialog.result["digest"]:return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW directory for the investigation",initialfile="multihost-investigation")
+        if not path:return
+        data=dialog.result
+        def done(result):
+            self.report_path=path;self.report_label.set(path+"\nHosts: "+str(len(result["hosts"]))+" • Review candidates: "+str(result["candidate_links"]))
+        self.run("Checking acquisition lineage and preparing multi-host investigation…",lambda:investigate(source,data["digest"],path,data["scenario"],int(data["window"])),done)
 
     def native_workflow(self):
         dialog=Dialog(self.root,"Extracted Windows artifact",[

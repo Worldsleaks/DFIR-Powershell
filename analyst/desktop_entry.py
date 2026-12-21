@@ -3,7 +3,7 @@ import sys
 import argparse
 import time
 from pathlib import Path
-from artifacthog_analysis import __version__, gui, casework, integrations, evtx, linux_replay, artifact_catalog, ai_export, enterprise, native_windows, chronoforge_bridge, ai_review, adaptive_ir
+from artifacthog_analysis import __version__, gui, casework, integrations, evtx, linux_replay, artifact_catalog, ai_export, enterprise, native_windows, chronoforge_bridge, ai_review, adaptive_ir, multihost
 from artifacthog_analysis.gui_backend import Workspace
 
 def self_test(args):
@@ -58,7 +58,7 @@ def main(argv=None):
         return 0
     if args == ["--help"]:
         print("ArtifactHog Desktop " + __version__ + "\nRun without arguments for GUI; --db PATH opens a trusted case.\n"
-              "casework --help | integrations --help | linux-replay --help | catalog --help | ai-export --help | enterprise --help | native-windows --help | chronoforge-export --help | ai-review --help | adaptive-ir --help | --version")
+              "casework --help | integrations --help | linux-replay --help | catalog --help | ai-export --help | enterprise --help | native-windows --help | chronoforge-export --help | ai-review --help | adaptive-ir --help | multihost --help | --version")
         return 0
     # Called only by the verified EVTX parser subprocess on a temporary member.
     if args and args[0] == "--internal-evtx-worker":
@@ -81,6 +81,7 @@ def main(argv=None):
     if args and args[0] == "chronoforge-export": return chronoforge_bridge.main(args[1:])
     if args and args[0] == "ai-review": return ai_review.main(args[1:])
     if args and args[0] == "adaptive-ir": return adaptive_ir.main(args[1:])
+    if args and args[0] == "multihost": return multihost.main(args[1:])
     return gui.main(args)
 
 if __name__ == "__main__":

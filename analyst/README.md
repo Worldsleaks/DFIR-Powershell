@@ -1,4 +1,4 @@
-# ArtifactHog Analyst — 3.32.0
+# ArtifactHog Analyst — 3.33.0
 
 [Evidence Quality & AI Intelligence operator guide](EVIDENCE_QUALITY_GUIDE.md) — collection gaps, clock indexes, Windows native LNK header and enterprise metadata.
 
@@ -365,3 +365,7 @@ See [Advanced Forensics & Evidence Corroboration](ADVANCED_FORENSICS_GUIDE.md) f
 ## Adaptive Incident Response
 
 See the [Adaptive IR guide](ADAPTIVE_IR_GUIDE.md) for verified scenario-based complementary acquisition planning, standalone CLI, Reports GUI and English/Spanish plans. No automatic collection, remediation, or transfer.
+
+## Multi-host forensic investigation
+
+See [Multi-host guide](MULTIHOST_GUIDE.md) for a checksum-gated enterprise bundle workflow, per-acquisition plans, provenance-linked peer/hash candidates, timeline reference index and bilingual reports.
