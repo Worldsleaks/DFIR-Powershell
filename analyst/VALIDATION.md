@@ -68,3 +68,5 @@ Confirmed v3.31.0 release: all 22 jobs passed, including native frozen Windows/L
 ### 3.32.0 adaptive IR campaign
 
 Synthetic tests cover both platform matrices, all ten scenarios, deterministic plans, hash tampering, cross-export and inconsistent disposition failures, privacy constraints, and legacy matrix handling. Frozen campaigns require the adaptive_ir_checked flag and verify the bilingual output and derivative checksums. Native collector presets are tested without enabling optional sensitive sources. Production validation is separate.
+
+Confirmed [v3.32.0 stable release](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.32.0): all 22 validation/publication jobs passed, including native standalone Windows/Linux adaptive planning, and all 21 distribution assets were uploaded. [Release workflow run](https://github.com/Worldsleaks/ArtifactHog/actions/runs/50792935321). Local Python: 122 tests, 113 passed, 9 native-dependent skips; 8 packaging checks passed. Private external Linux text replay is separate from sealed-acquisition planning and is not public corpus evidence.
