@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import struct
 import tempfile
+import uuid
 from .evidence import open_regular, safe_output, HEX, AnalysisLimitError
 from .report import exclusive
 from . import __version__
@@ -19,7 +20,7 @@ from . import __version__
 MAX_INPUT=512*1024**2
 MAX_RECORDS=200000
 MAX_PF=16*1024**2
-KINDS=("prefetch","mft","usn","amcache","shimcache","shimcache-blob","srum","amcache-csv","shimcache-csv","srum-csv")
+KINDS=("prefetch","mft","usn","lnk-header","amcache","shimcache","shimcache-blob","srum","amcache-csv","shimcache-csv","srum-csv")
 CLOCKS=("created","modified","record_changed","accessed")
 def u16(b,o):return struct.unpack_from("<H",b,o)[0]
 def u32(b,o):return struct.unpack_from("<I",b,o)[0]
@@ -59,6 +60,23 @@ def prefetch(stream):
             emitted=True
             yield rec(pos,"prefetch_run",stamp,{"image":name,"compressed_mam":compressed,"scca_version":version,"run_count":u32(b,run_offset),"run_slot":i,"filetime_100ns":str(value),"prefetch_hash":f"{u32(b,76):08x}"}),None
     if not emitted:yield None,"no populated run timestamps"
+
+def lnk_header(stream):
+    """MS-SHLLINK header only; never resolve links, read targets/arguments or execute."""
+    b=stream.read(76)
+    if len(b)!=76 or u32(b,0)!=76 or b[4:20]!=uuid.UUID("00021401-0000-0000-c000-000000000046").bytes_le:
+        raise ValueError("invalid Shell Link header")
+    if any(b[66:76]):raise ValueError("nonzero reserved Shell Link header fields")
+    emitted=False
+    for pos,clock in ((28,"target_created"),(36,"target_accessed"),(44,"target_modified")):
+        raw=u64(b,pos)
+        if not raw:continue
+        try:stamp=filetime(raw)
+        except (ValueError,OverflowError):yield None,"invalid target FILETIME";continue
+        emitted=True
+        yield rec(pos,"lnk_target_metadata",stamp,{"timestamp_kind":clock,"target_size_low32":u32(b,52),
+                   "link_flags":u32(b,20),"target_attributes":u32(b,24),"filetime_100ns":str(raw)}),None
+    if not emitted:yield None,"no populated target metadata timestamps"
 
 def mft(stream,record_size,sector_size):
     if record_size not in (512,1024,2048,4096,8192,16384) or sector_size not in (512,4096) or record_size%sector_size:raise ValueError("invalid geometry")
@@ -159,6 +177,7 @@ def external_csv(stream,kind):
 
 def parse(stream,kind,record_size=1024,sector_size=512):
     if kind=="prefetch":return prefetch(stream)
+    if kind=="lnk-header":return lnk_header(stream)
     if kind=="mft":return mft(stream,record_size,sector_size)
     if kind=="usn":return usn(stream)
     if kind in ("amcache","shimcache"):

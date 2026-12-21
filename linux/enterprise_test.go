@@ -42,6 +42,9 @@ func TestIncidentProfilesAndMetadata(t *testing.T){
     out:=&bytes.Buffer{}
     if _,err:=collectDirectoryMetadata(context.Background(),dir,out,1);err!=errIncomplete{t.Fatalf("expected cap: %v",err)}
     if strings.Contains(out.String(),"NEVER_READ_CONTENT"){t.Fatal("file content collected")}
+    for _,field:=range []string{"ctime_utc","atime_utc","inode","device","hard_links"}{
+        if !strings.Contains(out.String(),"\""+field+"\""){t.Fatalf("missing metadata %s",field)}
+    }
     link:=filepath.Join(t.TempDir(),"link")
     if err:=os.Symlink(dir,link);err!=nil{t.Fatal(err)}
     if _,err:=collectDirectoryMetadata(context.Background(),link,out,3);err==nil{t.Fatal("followed directory link")}

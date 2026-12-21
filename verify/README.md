@@ -1,6 +1,6 @@
 # ArtifactHog Verify
 
-Version **2.2.0-rc.3** — independent, offline, read-only integrity verification of ArtifactHog Windows/Linux evidence on an analyst workstation. Requires no collector and performs no extraction, network access or live-system acquisition.
+Version **2.2.0-rc.4** — independent, offline, read-only integrity verification of ArtifactHog Windows/Linux evidence on an analyst workstation. Requires no collector and performs no extraction, network access or live-system acquisition.
 
 ## Usage
 

@@ -24,6 +24,22 @@ var runtimeDirectories = []struct{ name,path string }{
     {"systemd-generators-late","/run/systemd/generator.late"},
 }
 
+// Shallow metadata only. App configuration and container state may contain
+// secrets; never copy their contents or call an orchestration API.
+var enterpriseMetadata = []struct{ name,path string }{
+    {"crio-runtime","/run/containers/storage"},
+    {"containerd-state","/run/containerd"},
+    {"systemd-units-runtime","/run/systemd/units"},
+    {"nginx-config","/etc/nginx"},
+    {"apache-config","/etc/apache2"},
+    {"httpd-config","/etc/httpd"},
+    {"postgresql-config","/etc/postgresql"},
+    {"mysql-config","/etc/mysql"},
+    {"tomcat-config","/etc/tomcat"},
+    {"redis-config","/etc/redis"},
+    {"rabbitmq-config","/etc/rabbitmq"},
+}
+
 var applicationLogs = []string{
     "/var/log/mysql/error.log","/var/log/mariadb/mariadb.log","/var/log/mysqld.log",
     "/var/log/postgresql/postgresql.log","/var/log/redis/redis-server.log",
@@ -52,7 +68,7 @@ func postgresLogs(root string,limit int)([]string,bool,error){
 }
 
 func(c *collector)collectAdvanced(){
-    for _,entry:=range runtimeDirectories{
+    for _,entry:=range append(append([]struct{name,path string}{},runtimeDirectories...),enterpriseMetadata...){
         name:="enterprise/"+entry.name+".jsonl"
         if c.cfg.Profile=="quick"{c.skip(name,entry.path,"Skipped","Quick profile excludes extra directory metadata");continue}
         if _,err:=os.Lstat(entry.path);os.IsNotExist(err){c.skip(name,entry.path,"Unavailable","directory missing");continue}

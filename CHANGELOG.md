@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.31.0 — Evidence Quality & AI Intelligence (integrated 3.27.1–3.31.0)
+
+- **3.27.1:** bounded process enumeration and cancellation, live file mutation and rotation coverage, bounded browser copy, duplicate/case-aliased outcome rejection, chunk count cap.
+- **3.28.0:** sealed collection summary; representative per-family coverage/gap matrix, repeat-acquisition outcome transitions and unchanged count (no on-endpoint resume or skipping).
+- **3.29.0:** extra Windows event channels and retention metadata, fixed startup/task inventories, opt-in current-account LNK/JumpList/UserAssist metadata and BAM/DAM names/types, offline native LNK header. Native payload decoding remains deliberately limited.
+- **3.30.0:** additional enterprise runtime/application directory metadata; inode, device, link count, ctime/atime; deleted-executable suffix indicator, no file-content recovery.
+- **3.31.0:** standalone derivative locator, gap and clock-range indexes, explicit observation time, bilingual prompts, pseudonymized allowlisted inventory adapters; frozen CI contract. [Operator guide](analyst/EVIDENCE_QUALITY_GUIDE.md).
+
 ## 3.27.0 — Advanced Forensics and Evidence Corroboration (integrated 3.23.1–3.27.0)
 
 - **3.23.1:** structured syslog, explicit-offset variants and operator-attested legacy context; journal text reception semantics.

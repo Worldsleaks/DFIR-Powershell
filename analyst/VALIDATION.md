@@ -58,3 +58,7 @@ See the [Enterprise operator guide](ENTERPRISE_GUIDE.md) for additive incident p
 ### 3.27.0 advanced corpus
 
 The repository generator `tests/corpus_327.py` and `tests/corpus/EXPECTED.json` define deterministic synthetic fixtures and expected outcomes. Windows-native ESENT and XPRESS fixtures run on Windows only; registry and additional corroboration tests also run on the frozen Windows/Linux desktop gates. See [scope and limitations](ADVANCED_FORENSICS_GUIDE.md).
+
+### 3.31.0 quality campaign
+
+Unit fixtures cover explicit gap dispositions, observation versus source clock, bounded chunk count, privacy, repeat-acquisition outcome transitions, and native Shell Link header validation. The frozen campaign additionally requires both new indexes, bilingual prompts and a verified native LNK header derivative. Native release validation records are emitted by CI; no production environment certification is claimed.

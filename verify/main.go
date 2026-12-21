@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	version = "2.2.0-rc.3"
+	version = "2.2.0-rc.4"
 	manifest = "manifest.sha256.csv"
 	maxManifest int64 = 16 << 20
 	maxMetadata int64 = 4 << 20
@@ -291,12 +291,14 @@ func validateStatus(data []byte,want map[string]entry,r *report)error{
     counts:=map[string]int64{}
     known:=map[string]bool{"Collected":true,"NoData":true,"Skipped":true,"Unavailable":true,"Partial":true,"Failed":true}
     rows:=0
+    seen:=map[string]bool{}
     for {
         row,err:=c.Read()
         if err==io.EOF{break}
         if err!=nil{return errors.New("malformed acquisition status CSV")}
         rows++;if rows>maxFiles{return errors.New("too many acquisition status rows")}
         name,err:=canonical(row[0],false);if err!=nil{return err}
+        folded:=strings.ToLower(name);if seen[folded]{return errors.New("duplicate or ambiguous acquisition outcome path")};seen[folded]=true
         state:=row[2];if !known[state]{return errors.New("unknown collection outcome")}
         counts[state]++
         for _,raw:=range row[3:5]{

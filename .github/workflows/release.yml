@@ -21,7 +21,7 @@ on:
       tag:
         description: 'Suite tag matching VERSION (vX.Y.Z or vX.Y.Z-rc.N)'
         required: true
-        default: 'v3.27.0'
+        default: 'v3.31.0'
         type: string
 permissions:
   contents: read

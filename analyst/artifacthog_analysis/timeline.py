@@ -181,6 +181,7 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
                 continue
             # /proc start ticks alone cannot establish UTC without clock tick frequency.
             fields={"pid":num(row["pid"]),"ppid":num(row.get("ppid")),"name":clean(row.get("name")),"image":clean(row.get("executable"),256),"start_ticks":uint64(row.get("start_ticks_since_boot")),"user_cpu_ticks":uint64(row.get("user_cpu_ticks")),"system_cpu_ticks":uint64(row.get("system_cpu_ticks"))}
+            if row.get("executable_deleted") is True:fields["executable_deleted"]=True
             for k,prefix in (("net_namespace","net"),("mount_namespace","mnt"),("pid_namespace","pid")):
                 v=row.get(k)
                 if isinstance(v,str) and re.fullmatch(prefix+r":\[[0-9]{1,20}\]",v):fields[k]=v

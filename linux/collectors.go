@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,7 +21,7 @@ import (
 func collectAll(c *collector) {
 	// Volatile state first: use procfs even on minimal images without ps/ip/ss.
 	c.capture("system/processes.jsonl","/proc/[pid] (selected metadata)",func(w io.Writer)(string,error){
-		return collectProcesses(w,c.cfg.CommandLines,c.cfg.MaxProcesses)
+		return collectProcesses(c.ctx,w,c.cfg.CommandLines,c.cfg.MaxProcesses)
 	})
 	for _,f:=range []struct{name,path string}{
 		{"network/proc-tcp.txt","/proc/net/tcp"},{"network/proc-tcp6.txt","/proc/net/tcp6"},
@@ -60,7 +61,6 @@ func collectAll(c *collector) {
     c.collectLogs()
     if c.cfg.IncidentProfile!="cryptomining" {c.collectCPU()}
     c.collectIncident()
-    c.collectAdvanced()
     c.command("network/firewall-nft.txt","nft","list","ruleset")
 	// Do not use commands which may automatically load legacy firewall kernel modules.
 	c.command("system/uname.txt","uname","-a")
@@ -70,7 +70,8 @@ func collectAll(c *collector) {
 	c.collectPackages()
 	c.collectServices()
 	c.capture("persistence/system-files.jsonl","system service, cron and loader metadata (bounded)",collectPersistence)
-	// Logs were prioritized before inventories.
+	c.collectAdvanced()
+	// Logs and baseline system coverage precede supplemental enterprise inventories.
 }
 
 type procRow struct {
@@ -84,6 +85,7 @@ type procRow struct {
 	NamespacePIDs string `json:"namespace_pids,omitempty"`
 	RSS string `json:"vm_rss,omitempty"`
 	Exe string `json:"executable,omitempty"`
+	ExecutableDeleted bool `json:"executable_deleted,omitempty"`
 	StartTicks string `json:"start_ticks_since_boot,omitempty"`
     UserTicks string `json:"user_cpu_ticks,omitempty"`
     SystemTicks string `json:"system_cpu_ticks,omitempty"`
@@ -99,11 +101,15 @@ type procRow struct {
 	ReadErrors []string `json:"read_errors,omitempty"`
 }
 
-func collectProcesses(out io.Writer,includeArgs bool,max int)(string,error){
-	entries,err:=os.ReadDir("/proc"); if err!=nil { return "",err }
+func collectProcesses(ctx context.Context,out io.Writer,includeArgs bool,max int)(string,error){
+	proc,err:=os.Open("/proc");if err!=nil{return "",err};defer proc.Close()
+	entries,err:=proc.ReadDir(max+1025);if err!=nil && !errors.Is(err,io.EOF){return "",err}
+	enumerationLimited:=len(entries)>max+1024
+	if enumerationLimited{entries=entries[:max+1024]}
 	enc:=json.NewEncoder(out)
 	var seen,written,vanished,restricted,exeUnavailable int
 	for _,entry:=range entries {
+		if ctx!=nil && ctx.Err()!=nil{return "process collection cancelled",errIncomplete}
 		pid,err:=strconv.Atoi(entry.Name()); if err!=nil || pid<=0 || !entry.IsDir() { continue }
 		seen++
 		if seen>max { return fmt.Sprintf("process cap=%d; written=%d vanished=%d restricted=%d",max,written,vanished,restricted),errIncomplete }
@@ -135,7 +141,7 @@ func collectProcesses(out io.Writer,includeArgs bool,max int)(string,error){
 				}
 			}
 		}
-		if exe,err:=os.Readlink(filepath.Join(root,"exe")); err==nil { row.Exe=exe } else { exeUnavailable++ }
+		if exe,err:=os.Readlink(filepath.Join(root,"exe")); err==nil { row.Exe=exe;row.ExecutableDeleted=strings.HasSuffix(exe," (deleted)") } else { exeUnavailable++ }
         row.StartTicks=strconv.FormatUint(identity.start,10)
         row.UserTicks=strconv.FormatUint(identity.user,10)
         row.SystemTicks=strconv.FormatUint(identity.system,10)
@@ -161,7 +167,8 @@ func collectProcesses(out io.Writer,includeArgs bool,max int)(string,error){
 		written++
 	}
 	detail:=fmt.Sprintf("visible PIDs=%d records=%d vanished=%d read errors=%d exe unavailable=%d; current PID namespace; command lines enabled=%v",seen,written,vanished,restricted,exeUnavailable,includeArgs)
-	if restricted>0 || exeUnavailable>0 || vanished>0 { return detail,errIncomplete }
+	if enumerationLimited {detail=joinDetail(detail,"proc directory enumeration cap reached")}
+	if enumerationLimited || restricted>0 || exeUnavailable>0 || vanished>0 { return detail,errIncomplete }
 	return detail,nil
 }
 

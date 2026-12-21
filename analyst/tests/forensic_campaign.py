@@ -160,6 +160,10 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             auth=list(ai.glob("authentication_*.jsonl"))
             require(len(auth)>1,"AI authentication chunks missing")
             require(all("SYNTHETIC_SECRET" not in p.read_text(encoding="ascii") and "192.0.2.10" not in p.read_text(encoding="ascii") for p in auth),"AI privacy policy failed")
+            require((ai/"03_evidence_gaps.json").is_file() and (ai/"04_timeline_index.json").is_file(),"quality/clock index missing")
+            require((ai/"ANALYSIS_PROMPT_EN.md").is_file() and (ai/"ANALYSIS_PROMPT_ES.md").is_file(),"bilingual AI prompt missing")
+            process=json.loads(next(ai.glob("processes_*.jsonl")).read_text().splitlines()[1])
+            require(process["timestamp_utc"] is None and process["observation_utc"] is not None,"observation clock incorrectly exported as event time")
             # Native multi-host verification and export: actual directory and ZIP,
             # shared pseudonym policy, independent source coverage and checksum inventory.
             approved=base/"approved.json"
@@ -186,6 +190,14 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
                 record=json.loads((dest/"native_events.jsonl").read_text().splitlines()[0])
                 require(record["evidence"]["sha256"]==sha(raw),"native source digest missing")
                 require(not (dest/"INCOMPLETE").exists(),"native derivative incomplete")
+            import struct,uuid
+            header=bytearray(76);struct.pack_into("<I",header,0,76)
+            header[4:20]=uuid.UUID("00021401-0000-0000-c000-000000000046").bytes_le
+            struct.pack_into("<QQQ",header,28,133801632000000000,133801632000000010,133801632000000020)
+            raw=base/"synthetic.lnk";raw.write_bytes(header+b"NEVER_EXPORT_ARGS")
+            lnk=base/"lnk-native"
+            subprocess.run([str(desktop),"native-windows","--input",str(raw),"--sha256",sha(raw),"--kind","lnk-header","--output",str(lnk)],check=True,timeout=60)
+            require(json.loads((lnk/"coverage.json").read_text())["records"]==3 and "NEVER_EXPORT_ARGS" not in (lnk/"native_events.jsonl").read_text(),"bounded frozen Shell Link header failed")
             bridge=base/"chronoforge"
             subprocess.run([str(desktop),"chronoforge-export","--input",str(bundle),"--sha256",sha(bundle/"SHA256SUMS"),"--output",str(bridge)],check=True,timeout=120)
             require(json.loads((bridge/"bridge-index.json").read_text())["events"]>0,"empty ChronoForge bridge")
@@ -215,7 +227,7 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require(subprocess.run(cmd,timeout=60).returncode==1,"invented citation was accepted")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, lnk_header_checked=True)
     return results
 
 def main():

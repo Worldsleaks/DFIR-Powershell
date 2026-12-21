@@ -1,6 +1,6 @@
 # ArtifactHog for Windows
 
-**Version:** `2.7.0-rc.1` · PowerShell 5.1 / 7.x
+**Version:** `2.8.0-rc.1` · PowerShell 5.1 / 7.x
 
 ArtifactHog acquires selected Windows endpoint artifacts into a local, case-specific evidence directory. It records individual collection outcomes and seals the output with SHA-256 hashes, then creates and verifies a ZIP for authorized offline analysis.
 
@@ -161,3 +161,7 @@ See the [Enterprise operator guide](../analyst/ENTERPRISE_GUIDE.md) for additive
 See the [Deep Forensics and AI Review guide](../analyst/DEEP_FORENSICS_GUIDE.md) for the new native readers, extended collection and verified handoffs.
 
 Use `-IncludeNativeExecutionFiles` only with explicit authorization for bounded Amcache/SRUDB live copies and the selected Shimcache value. See [Advanced Forensics](../analyst/ADVANCED_FORENSICS_GUIDE.md).
+
+## Evidence quality and additional metadata
+
+See the [3.31 operator guide](../analyst/EVIDENCE_QUALITY_GUIDE.md) for collection/analysis separation, sealed collection summary, additional metadata and limits.

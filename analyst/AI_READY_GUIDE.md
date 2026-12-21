@@ -1,4 +1,4 @@
-# AI-ready forensic derivatives (3.18)
+# AI-ready forensic derivatives (3.31)
 
 Run the Collector on an **authorized** endpoint. Transfer the sealed evidence using
 your approved chain of custody. On a trusted offline analyst workstation, use
@@ -32,10 +32,13 @@ limitations; 1 = failure. Exit 0 is not a verdict about compromise.
   `software_*.jsonl`, `system_*.jsonl`, `indicators_*.jsonl`: generated only
   when corresponding observations exist. Each chunk has a context header.
   Upload only the categories necessary for the case.
+* `03_evidence_gaps.json`: representative source-family coverage, dispositions and review guidance.
+* `04_timeline_index.json`: per-chunk ranges grouped by clock basis; not chronological ordering.
+* `ANALYSIS_PROMPT_EN.md`, `ANALYSIS_PROMPT_ES.md`: source-bound bilingual analysis prompts.
 * `README_AI.md`, `README_AI_ES.md`: analysis instructions and limitations.
 * `SHA256SUMS`: checksums of the derivatives (not original evidence).
 
-Default chunks: 2 MiB / 2,000 records, whichever comes first. Configure
+Default chunks: 2 MiB / 2,000 records, whichever comes first; total chunk count capped at 10,000 (lower for small budgets). Configure
 `--chunk-mib 1..5` and `--chunk-records 1..10000`. Streaming normalization uses
 a 500,000-event fair budget, 512 MiB/member, 2 GiB cumulative verified streamed
 bytes, up to 100,000 inventory records/source, 128 MiB decoded per classic log,
@@ -49,7 +52,7 @@ SHA-256(relative artifact path + NUL + original SHA-256), first 24 hex digits,
 and the logical source record ordinal. A gzip log reference is to the decoded
 line ordinal of the sealed compressed bytes. Verify original evidence for
 any decisive claim. CSV ordinals include the header. Times with no unambiguous
-source time are marked unresolved; snapshot observation isn't event occurrence.
+source time are marked unresolved; snapshot observation is exported as observation_utc, not timestamp_utc. See [Evidence Quality](EVIDENCE_QUALITY_GUIDE.md).
 
 ## Sharing
 
