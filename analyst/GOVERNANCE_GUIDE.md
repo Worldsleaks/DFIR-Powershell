@@ -35,12 +35,12 @@ Both profiles project every verified row into category-specific independently
 usable JSONL files. They discard unstructured text, unknown fields, raw paths,
 original host/peer tokens, source artifact/hash references and original case
 labels from the share. All identifiers are re-keyed with a fresh in-memory
-random secret, never persisted. Equality is scoped to the one packet. Even
+random secret, stored only in the sealed PRIVATE mapping to reproduce the projection and citation binding. Never disclose this key or map. Equality is scoped to the one packet. Even
 minimal output can reveal sensitive patterns, counts and timing: neither profile
 is anonymous or a substitute for organizational disclosure policy.
 
 The share contains a fixed classification (`restricted_review_only`),
-per-category sensitivity labels and counts, resolution/coverage limitations,
+per-category sensitivity labels and counts, resolution/coverage limitations (every JSONL row also identifies its policy and time resolution),
 English and Spanish prompts, citation template and SHA256SUMS. The private
 directory contains original acquisition/chunk/artifact references with precise
 record locators and exact clocks, the independently hashed share inventory,
@@ -149,7 +149,7 @@ artifacthog-desktop governance resolve --share share-001 --share-sha256 "$SHARE_
 
 The resolver verifies all three independent inventories, checks packet
 identity, exact row hash and locator and re-reads the selected original
-derivative chunk against its catalog. Result includes private original artifact
+derivative chunk against its catalog. It then reproduces the HMAC identifier and entire projected row using the private packet binding key, rejecting cross-wired valid source references. Result includes private original artifact
 and acquisition digests/locators; keep it local. It does not validate the AI's
 conclusion or reverify raw acquisition authenticity. Record the response or
 review result SHA-256 in the ledger using `ai_review`.

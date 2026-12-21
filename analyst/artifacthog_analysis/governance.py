@@ -237,6 +237,28 @@ def project_fields(fields,key,policy):
 def clock_value(value,policy):
     return value if value is None or policy=="technical" else value[:13]+":00:00Z"
 
+def project_record(row,origin,context,key,policy):
+    """Deterministic within the packet; only the private map holds its binding key."""
+    rid="GOV:"+hmac.new(key,encoded(origin),hashlib.sha256).hexdigest()
+    kind=row["record_kind"]
+    basis,stamp,obs=clocks(row) if kind=="event" else ("inventory_only",None,None)
+    if kind in {"event","inventory","web_access"} and not isinstance(row.get("fields"),dict):
+        raise ValueError("missing source fields")
+    fields=project_fields(row.get("fields",{}),key,policy)
+    removed=len(row.get("fields",{}))-len(fields)
+    if kind=="indicator_observation":
+        value=row.get("value")
+        if isinstance(value,str) and re.fullmatch(r"ip-[a-f0-9]{20}",value):fields["ip_candidate"]=pseudonym(key,"ip",value)
+    event_type=row.get("event_type")
+    if kind=="event" and (not isinstance(event_type,str) or event_type not in EVENT_TYPES):event_type="other"
+    elif kind!="event":event_type=None
+    safe={"schema":SHARE,"policy":policy,"timestamp_resolution":"hour" if policy=="minimal" else "source_precision",
+          "reference_id":rid,"acquisition":pseudonym(key,"acq",context["export_id"]),
+          "host":pseudonym(key,"host",context["host"]) if context["host"] else None,
+          "category":row["category"],"record_kind":kind,"event_type":event_type,"time_basis":basis,
+          "timestamp_utc":clock_value(stamp,policy),"observation_utc":clock_value(obs,policy),"fields":fields}
+    return safe,basis,stamp,obs,removed
+
 def distinct_targets(a,b):
     if a.resolve()==b.resolve() or a.resolve() in b.resolve().parents or b.resolve() in a.resolve().parents:
         raise ValueError("share and private mapping must be separate, non-nested locations")
@@ -284,24 +306,10 @@ def prepare_share(source,expected,share_output,private_output,policy="minimal"):
                             raise ValueError("row/artifact index mismatch")
                         origin=reference(context,folder,name,info["sha256"],ordinal,ref)
                         origin["manifest_sha256"]=context["manifest_sha256"]
-                        rid="GOV:"+hmac.new(key,encoded(origin),hashlib.sha256).hexdigest()
-                        kind=row["record_kind"]
-                        if kind=="event":
-                            basis,stamp,obs=clocks(row);clock_counts[basis]+=1
-                        else:basis,stamp,obs="inventory_only",None,None
-                        if kind in {"event","inventory","web_access"} and not isinstance(row.get("fields"),dict):
-                            raise ValueError("missing source fields")
-                        fields=project_fields(row.get("fields",{}),key,policy)
-                        counts["fields_retained"]+=len(fields);counts["fields_removed"]+=len(row.get("fields",{}))-len(fields)
-                        if kind=="indicator_observation":
-                            value=row.get("value")
-                            if isinstance(value,str) and re.fullmatch(r"ip-[a-f0-9]{20}",value):fields["ip_candidate"]=pseudonym(key,"ip",value)
-                        event_type=row.get("event_type")
-                        if kind=="event" and (not isinstance(event_type,str) or event_type not in EVENT_TYPES):event_type="other"
-                        elif kind!="event":event_type=None
-                        safe={"reference_id":rid,"acquisition":acquisition,"host":host,"category":category,"record_kind":kind,
-                              "event_type":event_type,"time_basis":basis,"timestamp_utc":clock_value(stamp,policy),
-                              "observation_utc":clock_value(obs,policy),"fields":fields}
+                        safe,basis,stamp,obs,removed=project_record(row,origin,context,key,policy)
+                        rid=safe["reference_id"]
+                        if row["record_kind"]=="event":clock_counts[basis]+=1
+                        counts["fields_retained"]+=len(safe["fields"]);counts["fields_removed"]+=removed
                         payload=encoded(safe);total_share+=len(payload)
                         if total_share>MAX_SHARE:raise ValueError("share byte budget exceeded")
                         active=handles.get(category)
@@ -345,7 +353,7 @@ def prepare_share(source,expected,share_output,private_output,policy="minimal"):
             if path.name not in {"SHA256SUMS","INCOMPLETE"}:out.write(f"{digest(path)}  {path.name}\n")
     write_json(private/"00_private_context.json",{"schema":PRIVATE,"packet_id":packet_id,"policy":policy,
         "share_inventory_sha256":digest(share/"SHA256SUMS"),"source_inventory_sha256":bundle.sha,
-        "acquisitions":private_acquisitions,"records":counts["records"],"classification":"private_do_not_share","notice":NOTICE})
+        "acquisitions":private_acquisitions,"binding_key_hex":key.hex(),"records":counts["records"],"classification":"private_do_not_share","notice":NOTICE})
     seal(private)
     (share/"INCOMPLETE").unlink()
     return {"records":counts["records"],"fields_removed":counts["fields_removed"],"policy":policy,
@@ -358,6 +366,9 @@ def resolve_citations(share,share_sha,private,private_sha,source,source_sha,requ
     pub=metadata(public,"00_share_context.json",SHARE);pvt=metadata(local,"00_private_context.json",PRIVATE)
     if pvt.get("share_inventory_sha256")!=public.sha or pub.get("packet_id")!=pvt.get("packet_id") or pub.get("policy")!=pvt.get("policy"):
         raise ValueError("share/private packet mismatch")
+    key=bytes.fromhex(hex_value(pvt.get("binding_key_hex")))
+    policy=pub.get("policy")
+    if policy not in POLICIES:raise ValueError("invalid packet policy")
     upstream=Derivatives(source,source_sha)
     if pvt.get("source_inventory_sha256")!=upstream.sha:
         raise ValueError("private map does not belong to this verified source")
@@ -427,8 +438,10 @@ def resolve_citations(share,share_sha,private,private_sha,source,source_sha,requ
             if item is None or any(ref.get(k)!=item.get(k) for k in ("sha256","name","collection_status")) or row.get("category")!=info["category"] or ref.get("locator") not in LOCATORS:
                 raise ValueError("origin catalog mismatch")
             origin=reference(context,folder,chunk,info["sha256"],ordinal,ref);origin["manifest_sha256"]=context["manifest_sha256"]
-            basis,stamp,obs=clocks(row) if row["record_kind"]=="event" else ("inventory_only",None,None)
+            projected,basis,stamp,obs,_=project_record(row,origin,context,key,policy)
             mapping_row=matches[rid]
+            if projected["reference_id"]!=rid or sha_bytes(encoded(projected))!=mapping_row.get("share_record_sha256"):
+                raise ValueError("citation cryptographic projection mismatch")
             if mapping_row.get("reference")!=origin or (mapping_row.get("time_basis"),mapping_row.get("timestamp_utc"),mapping_row.get("observation_utc"))!=(basis,stamp,obs):
                 raise ValueError("origin record or clock mismatch")
             # Preserve only the validated reference and share locator.

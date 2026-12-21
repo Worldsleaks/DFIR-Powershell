@@ -86,11 +86,12 @@ class Governance335(unittest.TestCase):
     def test_minimized_packet_separation_and_round_trip(self):
         share,private,result=self.share()
         rows=self.rows(share);self.assertEqual(len(rows),result["records"])
+        self.assertTrue(all(x["schema"]=="artifacthog.governance.share/1" and x["timestamp_resolution"]=="hour" for x in rows))
         self.assertFalse(result["approved_for_disclosure"])
         self.assertTrue(any(x["timestamp_utc"] and x["timestamp_utc"].endswith(":00:00Z") for x in rows))
         self.assertTrue(any(x["observation_utc"] and not x["timestamp_utc"] for x in rows))
         text="".join(p.read_text() for p in share.iterdir())
-        for secret in ("SECRET","8.8.8.8","auth.log","artifact_sha256","evidence_sha256","manifest_sha256","chunk_sha256","export_id"):
+        for secret in ("SECRET","8.8.8.8","auth.log","artifact_sha256","evidence_sha256","manifest_sha256","chunk_sha256","export_id","binding_key_hex"):
             self.assertNotIn(secret,text)
         req=self.root/"req.json";req.write_bytes(encoded({"schema":REQUEST,"citations":[rows[0]["reference_id"]]}))
         returned=resolve_citations(share,result["share_sha256"],private,result["private_sha256"],self.ai,digest(self.ai/"SHA256SUMS"),req,self.root/"review")
@@ -116,6 +117,14 @@ class Governance335(unittest.TestCase):
         with self.assertRaises(ValueError):resolve("bad3")
         with self.assertRaises(ValueError):resolve("bad4",private,reseal(private))
         self.assertFalse((self.root/"bad4").exists())
+        # Even with a new private checksum, swapping to another valid origin
+        # cannot reproduce the original GOV ID and projected row hash.
+        p=private/"local-map.jsonl";original=[json.loads(line) for line in p.read_text().splitlines()]
+        victim=next(x for x in original if x["reference_id"]==rid)
+        replacement=next(x for x in original if x["reference_id"]!=rid)
+        for k in ("reference","time_basis","timestamp_utc","observation_utc"):victim[k]=replacement[k]
+        p.write_bytes(b"".join(encoded(row) for row in original))
+        with self.assertRaises(ValueError):resolve("bad5",private,reseal(private))
     def test_mixed_enterprise_share(self):
         from test_multihost_333 import MultiHost333
         test=MultiHost333();test.setUp()
