@@ -1,0 +1,88 @@
+"""Generate offline HTML, CSV and JSON reports from verified evidence."""
+import argparse
+import collections
+import csv
+import html
+import json
+import os
+from .evidence import Evidence, safe_output
+from .timeline import build_timeline
+
+def cell(value):
+    text = "" if value is None else str(value)
+    # Neutralize spreadsheet formulas, including leading whitespace/control characters.
+    if text.lstrip().startswith(("=", "+", "-", "@")) or text.startswith(("\t", "\r", "\n")):
+        return "'" + text
+    return text
+
+def exclusive(path):
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    return os.fdopen(fd, "w", encoding="utf-8", newline="")
+
+def csv_table(path, headers, rows):
+    with exclusive(path) as f:
+        writer = csv.writer(f)
+        writer.writerow(headers)
+        for row in rows:
+            writer.writerow([cell(value) for value in row])
+
+def event_row(event):
+    return [event["id"], event["timestamp"], event["time_basis"], event["type"],
+            event["source"]["artifact"], event["source"]["record"], event["source"]["sha256"],
+            json.dumps(event["fields"], ensure_ascii=True, sort_keys=True)]
+
+def html_table(headers, rows):
+    def tr(row, tag):
+        return "<tr>" + "".join(f"<{tag}>{html.escape(str(x), quote=True)}</{tag}>" for x in row) + "</tr>"
+    return "<table><thead>" + tr(headers,"th") + "</thead><tbody>" + "".join(tr(r,"td") for r in rows) + "</tbody></table>"
+
+def render_html(timeline, summary):
+    e = html.escape
+    shown = timeline["events"][:1000]
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1"><title>ArtifactHog forensic report</title>'
+        '<style>body{font:16px system-ui;margin:2rem;color:#17233a;background:#f8fafc}table{border-collapse:collapse;width:100%;font-size:13px;background:white}td,th{border:1px solid #d6dde4;padding:.5rem;text-align:left;overflow-wrap:anywhere;max-width:28rem}th{background:#e5edf5}code{overflow-wrap:anywhere}h2{margin-top:2rem}</style></head><body>'
+        '<h1>ArtifactHog — forensic report</h1><p>Verified internal consistency is not proof of authenticity or absence of compromise. Correlations are candidates, not attribution.</p>'
+        f'<p>Platform: {e(str(timeline["platform"]))} | Events: {summary["events"]} | Candidate correlations: {summary["correlations"]}</p>'
+        f'<p>Evidence SHA-256: <code>{e(timeline["evidence_sha256"])}</code> | External digest compared: {str(timeline["digest_compared"]).lower()}</p>'
+        + '<h2>Event counts</h2>' + html_table(["Type","Count"], sorted(summary["event_types"].items()))
+        + '<h2>Collection outcomes</h2>' + html_table(["Status","Count"], sorted(timeline["outcomes"].items()))
+        + '<h2>Analysis limitations</h2>' + html_table(["Artifact","Reason"], [(x.get("artifact",""),x["reason"]) for x in timeline["warnings"]])
+        + f'<h2>Timeline ({len(shown)} of {summary["events"]} events)</h2><p>Complete event and correlation data are in the CSV and JSON exports.</p>'
+        + html_table(["ID","UTC","Time basis","Type","Artifact","Record","SHA-256","Fields"], map(event_row,shown))
+        + '</body></html>')
+
+def write_report(timeline, path, evidence_path):
+    output = safe_output(path, evidence_path)
+    output.mkdir(mode=0o700)
+    summary = {"schema":"artifacthog.report/1","events":len(timeline["events"]),
+               "correlations":len(timeline["correlations"]),
+               "event_types":dict(collections.Counter(e["type"] for e in timeline["events"])),
+               "platform":timeline["platform"],"warnings":len(timeline["warnings"]),
+               "evidence_sha256":timeline["evidence_sha256"],"digest_compared":timeline["digest_compared"]}
+    with exclusive(output/"report.json") as f:
+        json.dump({"summary":summary,"timeline":timeline},f,ensure_ascii=True,indent=2);f.write("\n")
+    csv_table(output/"events.csv",["id","timestamp_utc","time_basis","type","artifact","record","sha256","fields_json"],map(event_row,timeline["events"]))
+    csv_table(output/"correlations.csv",["from","to","type","confidence","limitation"],
+              ([c[k] for k in ("from","to","type","confidence","limitation")] for c in timeline["correlations"]))
+    with exclusive(output/"report.html") as f:
+        f.write(render_html(timeline,summary))
+    return summary
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("evidence");p.add_argument("--verifier",required=True)
+    p.add_argument("--sha256");p.add_argument("--output",required=True)
+    a=p.parse_args(argv)
+    try:
+        safe_output(a.output,a.evidence)
+        with Evidence(a.evidence,a.verifier,a.sha256) as evidence:
+            timeline=build_timeline(evidence)
+        summary=write_report(timeline,a.output,a.evidence)
+        print(f"Report: {summary['events']} events, {summary['correlations']} candidate correlations")
+    except (ValueError,OSError) as exc:
+        p.exit(1,f"Report failed: {exc}; inspect or remove any incomplete output folder.\n")
+    return 0
+if __name__=="__main__":
+    raise SystemExit(main())
