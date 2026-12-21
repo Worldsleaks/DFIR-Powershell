@@ -1,0 +1,46 @@
+# ArtifactHog 3.16.0 forensic validation campaign
+
+This is a deterministic synthetic ground-truth campaign, not an independent
+laboratory certification. No actual enterprise incident, production tenant,
+malware payload, credentials or acquired employee evidence is used.
+
+The release pipeline runs `analyst/tests/forensic_campaign.py` on native hosted
+Windows x64 and Ubuntu 22.04 x64 with the actual independent Go verifier and the
+frozen desktop executable. Publication of a stable suite is gated on each
+campaign, the collector/verifier/analyst suites and exact asset hashes.
+
+| Scenario | Expected result |
+|---|---|
+| Windows directory, Linux ZIP, benign directory | Actual verifier accepts sealed evidence and external expected digest, event provenance and status envelope |
+| Windows temporary service/task | Exactly AH-WIN-004 and AH-WIN-005 candidate findings |
+| Linux synthetic preload, permissions, ownership and symlink metadata | Exactly AH-LNX-001 through AH-LNX-004 candidate findings |
+| Benign Windows service control | No candidate findings for the exercised rules |
+| Multi-host correlation and local IOC registration | One shared-IP candidate link between the two labelled hosts; three exact IOC observations; one review; partial coverage disclosed |
+| Bilingual report | 16 hashes in root inventory, matching canonical findings, redacted arguments, escaped HTML and CSV formulas |
+| Tamper, incorrect hash, duplicate manifest | All rejected; previous case rows and database foreign keys intact |
+| Frozen native desktop | Verified import with actual verifier, six tabs, event query and bilingual export; Windows also decodes a real synthetic EVTX with the frozen worker |
+
+Run the source investigation campaign locally (from repository root, trusted
+matching verifier executable required):
+
+```bash
+PYTHONPATH=analyst python analyst/tests/forensic_campaign.py \
+  --verifier /trusted/artifacthog-verify-linux-amd64 --output validation.json
+```
+
+Add `--desktop /trusted/artifacthog-desktop-linux-amd64` under a graphical session
+or Xvfb to exercise the packaged interface. On Windows run the equivalent with
+PowerShell and set PYTHONPATH to the analyst directory. See the native workflow
+for generation of an optional synthetic EVTX fixture. Test directories are
+temporary; the JSON record includes suite, source commit, operating system,
+scenario results and counts. The CI package includes validation JSON and build
+dependency manifests for both architectures; release assembly checks they are
+bound to the actual release commit and binary digest.
+
+The campaign verifies synthetic positive and negative controls but does not
+estimate real-world false-positive/negative rates. It does not cover every
+enterprise configuration, legacy Linux ABI, endpoint protection policy or
+production API schema. Component collectors and verifier retain their own RC
+versions and limitations. Live tenant tests, native ARM/other architecture
+desktop tests, independent custody assessment and manual accessibility checks
+remain future work.

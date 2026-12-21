@@ -1,6 +1,6 @@
 # ArtifactHog — desktop case workspace
 
-**Suite 3.16.0-rc.2 · milestone 3.14**
+**Suite 3.16.0 · milestone 3.14**
 
 ArtifactHog Desktop is a local Tkinter application layered over the verified
 SQLite case API. It does not start a web server, expose a listening port,
@@ -9,7 +9,11 @@ new MCP tools. It has no new Python package requirement, but Tk is an optional
 component of your Python installation. The desktop controls use English;
 reports can be generated in English, Spanish or both.
 
-## Requirements
+## Standalone executable
+
+Download the Windows x64 or Linux x64 desktop binary and matching independent Verify binary from Releases; verify checksums and provenance. No installed Python is needed. Open the desktop directly (on Linux set executable permissions) or pass `--db PATH`. The binaries include Python/Tk and the EVTX worker. The Linux build targets the Ubuntu 22.04 glibc baseline, not all distributions; GUI OS libraries and an executable temporary directory must be available. Run as a normal analyst user, never elevated. The command-line entry also supports `casework` and `integrations` subcommands; see the Microsoft guide for explicit network approval. No Authenticode signature or Linux package signing is provided.
+
+## Requirements (source distribution)
 
 - Protected analyst workstation with Python 3.11+ and Python/Tk.
 - Trusted copy of the analyst distribution and matching independent Verify

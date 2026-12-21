@@ -105,7 +105,9 @@ def decode_bytes(data):
         with os.fdopen(fd,"wb") as out:
             out.write(data)
         try:
-            result=subprocess.run([sys.executable,"-m","artifacthog_analysis.evtx","--worker",str(path)],
+            worker=([sys.executable,"--internal-evtx-worker"] if getattr(sys,"frozen",False) else
+                    [sys.executable,"-m","artifacthog_analysis.evtx"])
+            result=subprocess.run(worker+["--worker",str(path)],
                                   stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                                   timeout=15,check=False)
         except subprocess.TimeoutExpired as exc:
@@ -114,15 +116,16 @@ def decode_bytes(data):
             raise ValueError("EVTX decoder unavailable or failed")
         return json.loads(result.stdout)
 
-def main():
+def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker",required=True,type=Path)
-    args=parser.parse_args()
+    args=parser.parse_args(argv)
     result=decode_file(args.worker)
     encoded=json.dumps(result,ensure_ascii=True,separators=(",",":")).encode()
     if len(encoded)>MAX_OUTPUT:
         raise SystemExit(1)
     sys.stdout.buffer.write(encoded)
+    return 0
 
 if __name__=="__main__":
     main()

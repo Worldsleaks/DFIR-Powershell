@@ -18,6 +18,9 @@ GROUPS = {
         f"artifacthog-verify-{os}-{arch}" + (".exe" if os == "windows" else "")
         for os in ("linux", "windows", "darwin") for arch in ("amd64", "arm64")
     ],
+    **{f"artifacthog-desktop-{target}": [f"artifacthog-desktop-{target}" + (".exe" if target.startswith("windows") else ""),
+        f"validation-{target}.json", f"desktop-dependencies-{target}.json"]
+       for target in ("windows-amd64", "linux-amd64")},
 }
 
 def sha256(p):
@@ -53,7 +56,7 @@ def generate_sbom(dest, tag, commit, records):
             "properties": [{"name": "artifacthog:version-scope", "value": "suite release"}],
         })
         refs = []
-        if name not in ("ArtifactHog.ps1", "artifacthog-analyst.zip"):
+        if name.startswith(("artifacthog-verify-", "artifacthog-linux-")):
             info = subprocess.run(["go", "version", "-m", str(dest / name)],
                                   check=True, capture_output=True, text=True).stdout
             for lib, ver in go_components(info):
@@ -73,7 +76,7 @@ def generate_sbom(dest, tag, commit, records):
             "component": {"type": "application", "bom-ref": "suite", "name": "ArtifactHog", "version": tag[1:]},
             "properties": [
                 {"name": "artifacthog:source-commit", "value": commit},
-                {"name": "artifacthog:scope", "value": "released files and embedded Go module/toolchain metadata; standard library grouped; external OS/PowerShell/Python runtime and optional Python analysis/MCP dependencies excluded"},
+                {"name": "artifacthog:scope", "value": "released files and embedded Go module/toolchain metadata; standard library grouped; external OS/PowerShell and source ZIP Python runtime/dependencies excluded; native desktop build dependency metadata supplied separately (not an exact bundled-component SBOM)"},
             ],
         },
         "components": components,
@@ -82,8 +85,8 @@ def generate_sbom(dest, tag, commit, records):
     (dest / "artifacthog.cdx.json").write_text(json.dumps(bom, indent=2) + "\n", encoding="utf-8")
 
 def package(source, dest, tag, commit, include_sbom=False):
-    if not re.fullmatch(r"v\d+\.\d+\.\d+-rc\.\d+", tag):
-        raise ValueError("expected release-candidate tag vX.Y.Z-rc.N")
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-rc\.\d+)?", tag):
+        raise ValueError("expected suite tag vX.Y.Z or vX.Y.Z-rc.N")
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("expected full Git commit SHA")
     if dest.exists():
@@ -110,6 +113,23 @@ def package(source, dest, tag, commit, include_sbom=False):
             if digest != checksums[name] or name in verified:
                 raise ValueError(f"hash mismatch or duplicate: {name}")
             verified[name] = (directory / name, digest)
+    for target in ("windows-amd64", "linux-amd64"):
+        if "-rc." in tag:
+            continue
+        binary = f"artifacthog-desktop-{target}" + (".exe" if target.startswith("windows") else "")
+        validation = json.loads(verified[f"validation-{target}.json"][0].read_text(encoding="utf-8"))
+        build = json.loads(verified[f"desktop-dependencies-{target}.json"][0].read_text(encoding="utf-8"))
+        host = "Windows" if target.startswith("windows") else "Linux"
+        if (validation.get("schema") != "artifacthog.validation/1" or validation.get("suite") != tag[1:]
+            or validation.get("source_commit") != commit or validation.get("host") != host
+            or len(validation.get("scenarios", [])) != 6
+            or any(s.get("status") != "pass" for s in validation["scenarios"])
+            or validation["scenarios"][-1].get("frozen_evtx_checked") != (host == "Windows")
+            or validation["scenarios"][-1].get("binary_sha256") != verified[binary][1]
+            or build.get("schema") != "artifacthog.desktop-build/1" or build.get("suite") != tag[1:]
+            or build.get("source_commit") != commit or build.get("target") != target
+            or build.get("binary_sha256") != verified[binary][1]):
+            raise ValueError(f"unvalidated native desktop for stable release: {target}")
     dest.mkdir(parents=True)
     records = []
     for name, (source_file, digest) in sorted(verified.items()):

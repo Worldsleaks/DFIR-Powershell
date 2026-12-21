@@ -1,6 +1,6 @@
 # ArtifactHog — Operator and analyst user guide
 
-**Suite 3.16.0-rc.2 (release candidate)**
+**Suite 3.16.0 (collector components remain RCs)**
 
 This guide walks through a single authorized incident-response case from
 acquisition to reporting. ArtifactHog is a live-triage collector and bounded
@@ -288,7 +288,7 @@ window with pagination, then retrieve evidence references for relevant IDs.
 Ask the model to distinguish source timestamps from observations and to cite
 artifact hashes; do not ask it to assess a host as clean solely from zero hits.
 
-## 8. Multi-host case workflow (3.16 source candidate)
+## 8. Multi-host case workflow (3.16)
 
 Use the [dedicated English case management guide](CASE_GUIDE.md) to create a
 local SQLite investigation, import independently verified Windows/Linux
@@ -335,3 +335,7 @@ operational acceptance.
 For detailed capabilities and constraints, see the packaged [Analyst
 reference](README.md), [changelog](https://github.com/Worldsleaks/ArtifactHog/blob/main/CHANGELOG.md)
 and [security policy](https://github.com/Worldsleaks/ArtifactHog/blob/main/SECURITY.md).
+
+## Microsoft pivots and native desktop validation
+
+See [Microsoft Sentinel and Defender XDR](MICROSOFT_GUIDE.md) for read-only approved IOC pivots and [forensic validation](VALIDATION.md) for the synthetic native campaign and its limitations. The [desktop guide](GUI_GUIDE.md) covers standalone Windows/Linux x64 executables and bilingual reports.

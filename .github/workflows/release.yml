@@ -1,4 +1,4 @@
-name: ArtifactHog release candidate
+name: ArtifactHog validated release
 on:
   pull_request:
     paths:
@@ -6,18 +6,22 @@ on:
       - '.github/workflows/validate-*.yml'
       - 'scripts/package-release.py'
       - 'scripts/package-analyst.py'
+      - 'scripts/package-desktop.py'
       - 'scripts/test_package_release.py'
       - 'VERSION'
       - 'analyst/**'
       - 'verify/**'
       - 'windows/**'
       - 'linux/**'
+  push:
+    branches: [main]
+    paths: [VERSION]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release candidate tag (vX.Y.Z-rc.N)'
+        description: 'Suite tag matching VERSION (vX.Y.Z or vX.Y.Z-rc.N)'
         required: true
-        default: 'v3.16.0-rc.2'
+        default: 'v3.16.0'
         type: string
 permissions:
   contents: read
@@ -33,8 +37,10 @@ jobs:
     uses: ./.github/workflows/validate-verify.yml
   analyst:
     uses: ./.github/workflows/validate-analyst.yml
+  desktop:
+    uses: ./.github/workflows/validate-desktop.yml
   assemble:
-    needs: [windows, linux, verifier, analyst]
+    needs: [windows, linux, verifier, analyst, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -58,8 +64,8 @@ jobs:
           import os, pathlib, re
           suite = pathlib.Path("VERSION").read_text().strip()
           tag = os.environ.get("TAG") or "v" + suite
-          if not re.fullmatch(r"v\d+\.\d+\.\d+-rc\.\d+", tag):
-              raise SystemExit("Only release candidate tags are permitted")
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-rc\.\d+)?", tag):
+              raise SystemExit("Only suite release tags are permitted")
           if "v" + suite != tag:
               raise SystemExit("Tag must match VERSION")
           with open(os.environ['GITHUB_ENV'],'a') as f:
@@ -71,13 +77,13 @@ jobs:
           (cd release && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
         with:
-          name: artifacthog-release-candidate
+          name: artifacthog-release-assets
           path: release/
           if-no-files-found: error
           retention-days: 90
   publish:
     needs: assemble
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -93,7 +99,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7, Node.js 24
         with:
-          name: artifacthog-release-candidate
+          name: artifacthog-release-assets
           path: release
       - name: Check distribution checksums
         run: (cd release && sha256sum -c SHA256SUMS)
@@ -101,10 +107,19 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4, Node.js 24
         with:
           subject-path: 'release/*'
-      - name: Publish prerelease without overwriting existing tags or releases
+      - name: Publish validated release without overwriting existing tags or releases
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+          suite="$(tr -d '\r\n' < VERSION)"
+          TAG="${TAG:-v$suite}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ && "$TAG" == "v$suite" ]]
+          if [[ "$TAG" == *-rc.* ]]; then
+            release_flags=(--prerelease --latest=false)
+            draft_flags=(--prerelease --latest=false)
+          else
+            release_flags=(--prerelease=false --latest)
+            draft_flags=(--prerelease=false --latest=false)
+          fi
           set +e
           git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null
           tag_rc=$?
@@ -113,7 +128,7 @@ jobs:
             echo "Tag already exists or could not be checked; refusing publication"; exit 1
           fi
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+            --target "$GITHUB_SHA" --draft "${draft_flags[@]}" \
             --title "ArtifactHog $TAG" \
-            --notes "Release candidate: validated CI builds of Windows collector, Linux collector, offline verifier and analyst source distribution (timeline, reports, local MCP). See README for component versions and release inventory for asset hashes and scope. No enterprise certification. SHA-256 checksums, scoped CycloneDX SBOM and GitHub build provenance included. Verify before use on authorized systems."
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+            --notes "Validated suite build: Windows and Linux collectors (component RCs), independent verifier, standalone Windows/Linux x64 desktop, analyst source, bilingual reports and read-only Microsoft pivots. Includes native synthetic forensic campaign results, SHA-256 inventories, scoped CycloneDX SBOM, desktop build inputs and GitHub build provenance. No live tenant or enterprise certification. Use only on authorized systems."
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${release_flags[@]}"

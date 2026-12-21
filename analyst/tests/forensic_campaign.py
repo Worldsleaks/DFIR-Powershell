@@ -1,0 +1,148 @@
+"""Reproducible, synthetic positive/negative/tamper campaign; actual verifier required."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+import zipfile
+
+from artifacthog_analysis import __version__, casework as c
+from artifacthog_analysis.gui_backend import Workspace
+from test_timeline import fixture, digest
+
+SERVICE = "System Information/Services.csv"
+TASK = "System Information/Scheduled Tasks.json"
+CONNECTION = "System Information/Active Connections.csv"
+IP = "8.8.8.8"  # inert fixture string only; no DNS or remote queries
+SHA = "a" * 64
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+def verified_report(root):
+    listing = root / "SHA256SUMS"
+    expected = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() and p != listing}
+    found = set()
+    for line in listing.read_text(encoding="ascii").splitlines():
+        checksum, name = line.split("  ", 1)
+        require(name in expected and name not in found, "invalid report inventory")
+        require(sha(root / name) == checksum, "report checksum mismatch")
+        found.add(name)
+    require(expected == found, "incomplete report inventory")
+    for lang in ("en", "es"):
+        require((root/lang/"executive.html").is_file() and (root/lang/"technical.json").is_file(), "missing locale")
+    records = [json.loads((root/lang/"technical.json").read_text(encoding="utf-8")) for lang in ("en","es")]
+    # Canonical findings retain IDs/provenance, regardless of report language.
+    require([{k:v for k,v in x.items() if k!="display"} for x in records[0]["findings"]] == [{k:v for k,v in x.items() if k!="display"} for x in records[1]["findings"]], "localized canonical findings changed")
+    return len(found)
+
+def campaign(verifier, desktop=None, evtx_fixture=None):
+    results = []
+    def passed(name, **metrics):
+        results.append({"scenario": name, "status": "pass", **metrics})
+    with tempfile.TemporaryDirectory(prefix="artifacthog-campaign-") as tmp:
+        base=Path(tmp); db=base/"case.sqlite"; c.init_case(db,"IR-SYNTHETIC-CAMPAIGN")
+        windows=base/"windows"; linux=base/"linux"; benign=base/"benign"
+        conn=(f"OwningProcess,CreationTime,LocalAddress,RemoteAddress,LocalPort,RemotePort,State\n"
+              f"11,2026-01-01T10:01:00Z,10.0.0.10,{IP},1234,443,Established\n").encode()
+        extra={SERVICE:b'Name,PathName\nSynthetic,C:\\Windows\\Temp\\sample.exe\n',
+               TASK:json.dumps([{"TaskName":"<script>synthetic</script>","Actions":[{"Execute":"C:\\Temp\\sample.exe","Arguments":"SYNTHETIC_SECRET"}]}]).encode(),
+               CONNECTION:conn}
+        if evtx_fixture:
+            extra["Event Viewer/Application.evtx"]=Path(evtx_fixture).read_bytes()
+        win=fixture(windows,extra=extra,meta_extra={"ComputerName":"win-synthetic"})
+        lp=[{"path":"/etc/ld.so.preload","mode":"-rw-rw-rw-","uid":1000,"size":4,"sha256":SHA},
+            {"path":"/etc/systemd/system/synthetic.service","mode":"Lrwxrwxrwx","symlink_target":"../../../tmp/synthetic.service","uid":0,"size":17}]
+        lin=fixture(linux,"Linux",{
+            "network/proc-tcp.txt":b"sl local_address rem_address st\n0: 0A00000A:04D2 08080808:01BB 01\n",
+            "persistence/system-files.jsonl":("\n".join(json.dumps(x) for x in lp)+"\n").encode()},
+            architecture="amd64",meta_extra={"ComputerName":"linux-synthetic"})
+        clean=fixture(benign,extra={SERVICE:b'Name,PathName\nApproved,C:\\Windows\\System32\\svchost.exe\n',
+                      TASK:b"[]", CONNECTION:conn.replace(IP.encode(),b"1.1.1.1")},meta_extra={"ComputerName":"benign-synthetic"})
+        archive=base/"linux.zip"
+        with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED) as z:
+            for name,data in sorted(lin.items()):
+                z.writestr(name,data)
+        sources=[(windows,digest(win["manifest.sha256.csv"])),(archive,sha(archive)),(benign,digest(clean["manifest.sha256.csv"]))]
+        for label,(source,expected) in zip(("windows","linux","benign"),sources):
+            r=c.ingest(db,label,source,verifier,expected)
+            require(r["digest_compared"] and r["status_validated"], "independent verification not established")
+            require(r["event_count"]>=3, "missing expected timeline events")
+        if evtx_fixture:
+            require(any(e["fields"]["event_id"]==731 for e in Workspace(db).events(event_type="windows_event")["events"]), "native EVTX did not enter timeline")
+        passed("actual verifier: Windows directory, Linux ZIP, benign directory", acquisitions=3)
+        with c.database(db) as handle:
+            rows=c.finding_rows(handle)
+            actual={host:sorted(f["rule_id"] for f in rows if f["host_id"]==host) for host in ("windows","linux","benign")}
+            expected={"windows":["AH-WIN-004","AH-WIN-005"],"linux":["AH-LNX-001","AH-LNX-002","AH-LNX-003","AH-LNX-004"],"benign":[]}
+            require(actual==expected, f"rule ground truth mismatch: {actual}")
+            require(all(len(r["sha256"])==64 for f in rows for r in f["references"]), "missing source hashes")
+            c.add_ioc(handle,"ip:"+IP,"synthetic exact match")
+            c.add_ioc(handle,"sha256:"+SHA,"synthetic persistence hash")
+            c.review(handle,rows[0]["finding_id"],"investigating","campaign","=SYNTHETIC_NOTE")
+            corr=c.correlate(handle)
+            require(len(corr["links"])==1 and corr["links"][0]["indicator"]==IP, "unexpected cross-host links")
+            require({r["host_id"] for r in corr["links"][0]["references"]}=={"windows","linux"}, "wrong linked hosts")
+            require(len(corr["ioc_matches"])==3, "IOC ground truth mismatch")
+            require(c.count(handle,"reviews")==1 and corr["limited"], "review or coverage missing")
+        passed("candidate detection ground truth including benign negative control", expected_rules=expected)
+        passed("cross-host IP, exact IOC, review and coverage", links=1, ioc_matches=3, reviews=1)
+        ws=Workspace(db);output=base/"report";ws.report(output,"both")
+        count=verified_report(output)
+        require("SYNTHETIC_SECRET" not in (output/"en"/"technical.json").read_text(), "raw arguments exported")
+        require("<script>synthetic</script>" not in (output/"en"/"technical.html").read_text(), "unescaped HTML")
+        require("'=SYNTHETIC_NOTE" in (output/"en"/"reviews.csv").read_text(), "unsafe CSV formula")
+        passed("bilingual report, source preservation, escaping and inventory", hashed_files=count)
+        tamper=base/"tampered";shutil.copytree(windows,tamper)
+        (tamper/SERVICE).write_bytes(b"changed")
+        for source,expected_hash in ((tamper,sources[0][1]),(benign,"0"*64),(linux,digest(lin["manifest.sha256.csv"]))):
+            try:c.ingest(db,"rejected",source,verifier,expected_hash)
+            except ValueError:pass
+            else:raise AssertionError("tamper, wrong digest or duplicate manifest accepted")
+        with c.database(db,readonly=True) as handle:
+            require(c.count(handle,"acquisitions")==3 and not handle.execute("PRAGMA foreign_key_check").fetchall(),"database changed after rejected import")
+        require(sha(archive)==sources[1][1] and sha(windows/"manifest.sha256.csv")==sources[0][1],"source changed")
+        passed("tampered member, wrong external digest and duplicate manifest rejected; database unchanged")
+        if desktop:
+            binary_sha=sha(desktop)
+            out=base/"desktop-report"
+            subprocess.run([str(desktop),"--self-test","--db",str(base/"desktop.sqlite"),
+                            "--evidence",str(windows),"--verifier",str(verifier),
+                            "--sha256",sources[0][1],"--output",str(out)]+(["--expect-evtx"] if evtx_fixture else []),check=True,timeout=120)
+            verified_report(out)
+            if evtx_fixture:
+                # The exact frozen worker entry point must decode a native synthetic EVTX.
+                proc=subprocess.run([str(desktop),"--internal-evtx-worker","--worker",str(evtx_fixture)],
+                                    check=True,capture_output=True,timeout=30)
+                decoded=json.loads(proc.stdout)
+                require(any(e["fields"]["event_id"]==731 for e in decoded["records"]),"frozen native EVTX parser missing fixture")
+            require(sha(desktop)==binary_sha, "desktop binary changed during validation")
+            passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha)
+    return results
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verifier",required=True,type=Path)
+    parser.add_argument("--desktop",type=Path)
+    parser.add_argument("--evtx-fixture",type=Path)
+    parser.add_argument("--output",required=True,type=Path)
+    a=parser.parse_args()
+    require(a.verifier.is_file(),"real verifier required")
+    result={"schema":"artifacthog.validation/1","suite":__version__,"source_commit":os.environ.get("GITHUB_SHA","local"),
+            "host":platform.system(),"scope":"Synthetic fixtures only; no live endpoint or tenant certification.",
+            "scenarios":campaign(a.verifier.resolve(),a.desktop.resolve() if a.desktop else None,a.evtx_fixture)}
+    with a.output.open("x",encoding="utf-8") as f:json.dump(result,f,indent=2);f.write("\n")
+    print(json.dumps(result,indent=2))
+
+if __name__=="__main__":
+    main()

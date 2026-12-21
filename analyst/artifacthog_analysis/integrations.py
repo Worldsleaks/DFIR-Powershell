@@ -325,7 +325,8 @@ def case_candidates(timeline,include_private=False,selected=None):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="provider",required=True)
-    for name in ("plan","misp","gti","secops"):
+    from . import microsoft
+    for name in ("plan","misp","gti","secops","sentinel","defender"):
         cmd=sub.add_parser(name)
         cmd.add_argument("--evidence",required=name=="plan");cmd.add_argument("--verifier",required=name=="plan")
         cmd.add_argument("--sha256");cmd.add_argument("--output",required=True)
@@ -343,6 +344,10 @@ def main(argv=None):
         if name=="secops":
             cmd.add_argument("--project",required=True);cmd.add_argument("--region",required=True);cmd.add_argument("--instance",required=True)
             cmd.add_argument("--start",required=True);cmd.add_argument("--end",required=True);cmd.add_argument("--limit",type=int,default=200)
+        if name in microsoft.TEMPLATES:
+            cmd.add_argument("--table",choices=microsoft.TEMPLATES[name],default=microsoft.DEFAULTS[name])
+            cmd.add_argument("--start",required=True);cmd.add_argument("--end",required=True);cmd.add_argument("--limit",type=int,default=200)
+            if name=="sentinel":cmd.add_argument("--workspace",required=True)
     a=p.parse_args(argv)
     try:
         if bool(a.evidence)!=bool(a.verifier) or (a.sha256 and not a.evidence):raise ValueError("evidence and verifier must be provided together")
@@ -374,6 +379,10 @@ def main(argv=None):
         elif a.provider=="gti":
             result["target"]="https://www.virustotal.com/api/v3/"
             data,partial=gti_lookup(items,key_from_env("ARTIFACTHOG_GTI_API_KEY"),include_context=a.include_gti_context);limited|=partial;result["results"]=data
+        elif a.provider in microsoft.TEMPLATES:
+            workspace=getattr(a,"workspace",None)
+            result["target"]=microsoft.endpoint(a.provider,workspace)
+            data,partial=microsoft.lookup(a.provider,a.table,items,a.start,a.end,a.limit,key_from_env(microsoft.TOKENS[a.provider]),workspace=workspace,allow_private=a.allow_private_ip);limited|=partial;result["results"]=data
         else:
             result["target"]=secops_endpoint(a.project,a.region,a.instance)
             data,partial=secops_lookup(items,a.project,a.region,a.instance,a.start,a.end,a.limit,key_from_env("ARTIFACTHOG_SECOPS_TOKEN"));limited|=partial;result["results"]=data

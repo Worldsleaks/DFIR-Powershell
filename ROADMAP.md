@@ -1,6 +1,6 @@
 # Roadmap
 
-The source suite is a release candidate, not an enterprise certification. Each milestone has independent validation and documented scope.
+The stable suite line is not an enterprise certification; collector and verifier components keep independent candidate versions. Each milestone has independent validation and documented scope.
 
 | Milestone | Implemented source scope |
 |---|---|
@@ -55,10 +55,14 @@ English, Spanish and bilingual individual/case reports with canonical
 provenance and independent checksum inventories. No network listener or
 new MCP permissions.
 
+## 3.15 and stable suite 3.16.0
+
+Read-only Microsoft Sentinel / Defender XDR pivots with fixed templates and explicit authorization. Native standalone Windows/Linux x64 desktop builds, synthetic forensic campaign and validated release publication gate. Microsoft connectors require authorized staging tenant validation.
+
 ## Next steps
 
 - Broader native EVTX test corpus, structured journal records, optional trusted timezone policy, richer Sigma mapping and live import validation against deployed DFIR platforms.
-- 3.15: read-only Microsoft Sentinel / Defender XDR integrations with explicit authorization and staged validation.
+- Staged live Microsoft Sentinel / Defender XDR validation; add templates only with verified telemetry schema and authorization.
 - Manual native desktop usability and accessibility validation on representative Windows, Linux and macOS workstations.
 - Validate MISP, GTI and Google SecOps integrations with authorized staging tenants, supported account entitlements and representative schemas. Expand validated connectors only as needed.
 - Representative enterprise lab validation: Windows Server/MDE, systemd/auditd, container scope, restricted users, legacy kernels and native non-amd64 CPUs.

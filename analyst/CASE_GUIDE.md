@@ -1,6 +1,6 @@
 # ArtifactHog — multi-host case management and reporting
 
-**Suite 3.16.0-rc.2** · Milestones 3.10, 3.12, 3.13 and 3.16
+**Suite 3.16.0** · Milestones 3.10, 3.12, 3.13 and 3.16
 
 This workflow runs entirely on a protected analyst workstation with Python
 3.11+ (standard-library SQLite) and a trusted ArtifactHog Verify executable.
