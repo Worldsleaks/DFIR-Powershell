@@ -1,6 +1,6 @@
 # Validated suite releases
 
-The stable source suite is **v3.16.2** (Windows 2.4.0-rc.3, Linux 2.5.0-rc.2, Verify 2.2.0-rc.3, Analyst 3.16.2). Component release candidates preserve independent validation scope.
+The current source suite is **v3.18.0** (Windows 2.4.0-rc.4, Linux 2.5.0-rc.3, Verify 2.2.0-rc.3, Analyst 3.18.0). The previous validated release remains v3.16.2 until native gates pass. Component release candidates preserve independent validation scope.
 
 The [release workflow](.github/workflows/release.yml) validates pull requests without publication. A VERSION change on main triggers the same gate and publishes a release only after successful native collector, verifier, analyst and desktop/campaign jobs. A maintainer can also dispatch the workflow on main with the exact VERSION tag. The publisher refuses existing tags, checks distribution hashes, obtains GitHub build provenance, uploads to a draft and only then publishes (latest for a stable version, prerelease for RC). A failed upload may leave a draft for maintainer inspection; do not overwrite existing release assets. No acquired evidence is uploaded.
 
@@ -18,3 +18,5 @@ gh attestation verify artifacthog-desktop-linux-amd64 --repo Worldsleaks/Artifac
 GitHub attestations establish build provenance, not forensic authenticity, Authenticode, notarization or safe deployment. CI pins Actions to reviewed commit SHAs; hosted runner/toolchain and transitive dependencies can change. Byte-for-byte reproducibility has not been demonstrated. Keep release and evidence digests distinct. Staging tenant validation and representative enterprise deployment remain necessary.
 
 The frozen native campaign must also check the standalone artifact inventory and single-file review-copy command; no production evidence may appear in release assets.
+
+The frozen campaign also checks AI-ready JSONL chunking, privacy exclusions, original evidence references and derivative checksums.

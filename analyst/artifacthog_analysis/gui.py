@@ -17,7 +17,7 @@ except ImportError:
     tk=None
 
 BG="#10151e"; PANEL="#192330"; SURFACE="#253448"; TEXT="#f1f5f9"; MUTED="#b1c0d0"; ACCENT="#f2b66e"; BORDER="#36495e"
-EVENT_TYPES=("","process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner")
+EVENT_TYPES=("","process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner","process_cpu")
 REPORT_LANGUAGE={"English":"en","Español":"es","English + Español":"both"}
 
 def short(value,n=13):

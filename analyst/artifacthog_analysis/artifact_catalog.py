@@ -2,13 +2,14 @@
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path, PurePosixPath
 from .evidence import Evidence, safe_output, strict_json
 from .report import exclusive
 
 NOTICE="Raw forensic evidence may contain personal data, internal identifiers or secrets. Review and minimize before sharing with an approved AI or third party. No automatic transfer or redaction."
 CATALOG="artifact-catalog.json"
-FORMATS={".json":"json",".jsonl":"jsonl",".csv":"csv",".txt":"text",".tail":"text",".log":"text",".evtx":"evtx"}
+FORMATS={".json":"json",".jsonl":"jsonl",".csv":"csv",".tsv":"tsv",".txt":"text",".tail":"text",".log":"text",".evtx":"evtx",".gz":"gzip"}
 MAX_VIEW=10000
 
 def inventory(e):
@@ -28,11 +29,14 @@ def inventory(e):
         for row in sealed["artifacts"]:
             if not isinstance(row,dict) or not isinstance(row.get("path"),str):raise ValueError("invalid catalog row")
             name=row["path"]
-            if name in seen or name not in by_path or any(row.get(k)!=by_path[name][k] for k in ("bytes","sha256","status","format","category","review_required")):
+            # Previously sealed v1 catalogs classified TSV as unknown; preserve compatibility.
+            expected=by_path.get(name,{})
+            legacy_tsv=expected.get("format") in {"tsv","gzip"} and row.get("format")=="binary-or-unknown"
+            if name in seen or name not in by_path or any(row.get(k)!=expected[k] for k in ("bytes","sha256","status","category","review_required")) or (row.get("format")!=expected["format"] and not legacy_tsv):
                 raise ValueError("catalog does not match verified manifest/outcomes")
             seen.add(name)
         if seen!=set(by_path):raise ValueError("catalog is incomplete")
-    return {"schema":"artifacthog.artifact_catalog/1","platform":e.info["platform"],"verified":True,
+    return {"acquisition_outcomes":[{"path":r["Artifact"].replace("\\","/"),"status":r["Status"],"sealed":r["Artifact"].replace("\\","/") in e.manifest,"started_utc":r["StartedUtc"],"ended_utc":r["EndedUtc"]} for r in e.status], "schema":"artifacthog.artifact_catalog/1","platform":e.info["platform"],"verified":True,
             "digest_compared":bool(e.info.get("digest_compared")),"manifest_sha256":e.manifest_digest,
             "catalog_source":"sealed" if CATALOG in e.manifest else "derived", "notice":NOTICE,
             "total_artifacts":len(rows),"limited":len(rows)>MAX_VIEW,"artifacts":rows[:MAX_VIEW]}
@@ -47,12 +51,12 @@ def review_copy(source,verifier,expected,selected,output,expected_member_sha=Non
         row=next((x for x in catalog["artifacts"] if x["path"]==selected),None)
         if row is None or (expected_member_sha and row["sha256"]!=expected_member_sha):raise ValueError("selected artifact not verified or changed")
         # A bounded, rehashed single member only, never extract arbitrary ZIP paths.
-        contents=e.read(selected)
-        ext={"json":".json","jsonl":".jsonl","csv":".csv","text":".txt","evtx":".evtx"}.get(row["format"],".bin")
-        dest.mkdir(mode=0o700,parents=False,exist_ok=False)
+        ext={"json":".json","jsonl":".jsonl","csv":".csv","tsv":".tsv","text":".txt","evtx":".evtx","gzip":".gz"}.get(row["format"],".bin")
         name="artifact"+ext
-        fd=os.open(dest/name,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        with os.fdopen(fd,"wb") as f:f.write(contents)
+        with e.open_verified(selected) as stream:
+            dest.mkdir(mode=0o700,parents=False,exist_ok=False)
+            fd=os.open(dest/name,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+            with os.fdopen(fd,"wb") as f:shutil.copyfileobj(stream,f,1024**2)
         provenance={"schema":"artifacthog.review_copy/1","notice":NOTICE,"raw_unredacted":True,
                     "filename":name,"artifact":row,"manifest_sha256":e.manifest_digest,
                     "digest_compared":bool(e.info.get("digest_compared"))}

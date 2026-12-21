@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.18.0 — AI-ready evidence engine
+
+- Independent offline `ai-export` CLI and frozen desktop entry; verified JSONL chunks grouped by forensic category, with context in every chunk.
+- Original and derived hashes, complete recorded-outcome coverage, parsed/exported counts, explicit omissions and per-source references.
+- Larger bounded streaming event export, no global in-memory timeline, typed inventory adapters, opt-in selected real identifiers; default within-export pseudonyms.
+- Bilingual AI guidance, source package and schema documentation. No automatic uploads or enrichment.
+
+
+## 3.17.0 — collector expansion
+
+- Linux structured journal (legacy fallback), bounded numeric/date rotations, CPU tick samples linked by PID/start time, boot/cgroup context and restricted systemd directives.
+- Windows priority event channels (five Quick, nineteen Standard/Deep), UDP, route/neighbor, SMB, firewall filter, WMI/startup/driver and Prefetch metadata inventories.
+- Offline normalization of journal, rotations, audit serials, CPU observations and UDP endpoints.
+- Component versions Linux 2.5.0-rc.3, Windows 2.4.0-rc.4. Native validation still required.
+
+
+## 3.16.3 — forensic reliability
+
+- Verified, disk-spooled streaming for timeline and individual copies (512 MiB/member, 2 GiB cumulative), retaining small-read limits elsewhere.
+- Source-fair event quotas; Security channel priority; no silent unavailable-source coverage.
+- TSV classification, with legacy sealed catalog compatibility.
+- Quick keeps recent logs; Windows MSI query honors event scope; Linux bounded tails disclose partial acquisition and file identity checks.
+
+
 ## 3.16.2 (independent collection and desktop workflow)
 
 - Add sealed per-file artifact catalogs and collection-only aliases on Linux and Windows.

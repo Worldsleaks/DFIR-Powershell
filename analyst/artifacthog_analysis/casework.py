@@ -207,7 +207,7 @@ def search_events(db,host=None,event_type=None,start=None,end=None,limit=100,off
     clauses=[];params=[]
     if host is not None:clauses.append("a.host_id=?");params.append(label(host))
     if event_type is not None:
-        if event_type not in {"process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner"}:raise ValueError("invalid event type")
+        if event_type not in {"process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner","process_cpu"}:raise ValueError("invalid event type")
         clauses.append("e.event_type=?");params.append(event_type)
     for value,op in ((start,">="),(end,"<=")):
         if value is not None:

@@ -1,4 +1,4 @@
-# ArtifactHog Analyst — 3.16.2
+# ArtifactHog Analyst — 3.18.0
 
 Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
 
@@ -27,7 +27,7 @@ From this directory:
 python -m artifacthog_analysis.timeline /cases/DFIR-fixture.zip --verifier /trusted/artifacthog-verify --sha256 "$EXPECTED_SHA256" --output /analysis/timeline.json
 ```
 
-Omit --sha256 only if no external trusted digest is available; internal consistency does not establish authenticity. Input must be a stable, read-only offline copy. The verifier is an operator-configured executable, never derived from case input. Files parsed by the analyst are rehashed against their manifest; ZIP paths are not extracted. Limits are 32 MiB per artifact, 128 MiB of parsed bytes, 20,000 events and 20,000 correlations. The output must be new and outside evidence. Malformed or oversized source data produces explicit coverage warnings, not silent conclusions.
+Omit --sha256 only if no external trusted digest is available; internal consistency does not establish authenticity. Input must be a stable, read-only offline copy. The verifier is an operator-configured executable, never derived from case input. Files parsed by the analyst are rehashed against their manifest; ZIP paths are not extracted. Timeline and review-copy streams use a private rehashed spool (512 MiB per member, 2 GiB cumulative); other parsers retain 32 MiB/member and 128 MiB total. Timeline preserves a global 20,000-event cap with source-fair quotas and 20,000 correlations. The output must be new and outside evidence. Malformed or oversized source data produces explicit coverage warnings, not silent conclusions.
 
 Supported: Windows process/connection/MSI CSV, Linux process JSONL, ISO-time journal and classic logs, Linux audit epoch records. Timestamps without a timezone are not guessed; process or connection snapshots use collector end observations where needed. PID associations are **candidate same-acquisition links**, not proof of process identity or malicious activity. Native EVTX and opt-in Linux socket ownership are supported with the bounds below; browser databases and unrecognized logs are not decoded; selected ambiguous authentication records are retained with unresolved time basis. Raw log messages and command-line arguments are excluded from timeline output.
 
@@ -344,3 +344,7 @@ coverage in a staging tenant before operational use.
 ## Individual evidence artifacts
 
 Use the [collection-only and artifact review guide](ARTIFACT_GUIDE.md) to review a verified catalog or create an individually hashed raw working copy, with no case database or AI connection.
+
+## AI-ready export (3.18.0)
+
+Use the independent `python -m artifacthog_analysis.ai_export` command or the standalone Analyst binary with `ai-export`. See [AI-ready guide](AI_READY_GUIDE.md). No graphical session or external AI account required.

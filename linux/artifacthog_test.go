@@ -63,7 +63,7 @@ func TestLogTailAndUnsafeFiles(t *testing.T){
 	var log bytes.Buffer
 	c:=collector{root:root,log:&log,cfg:config{MaxArtifact:8,MaxTotal:16,LogTail:4}}
 	c.tail("log.tail",source)
-	if c.results[0].Status!="Collected" || !strings.Contains(c.results[0].Detail,"offset=6"){t.Fatal(c.results[0])}
+	if c.results[0].Status!="Partial" || !strings.Contains(c.results[0].Detail,"offset=6"){t.Fatal(c.results[0])}
 	if data,err:=os.ReadFile(filepath.Join(root,"log.tail"));err!=nil||string(data)!="6789"{t.Fatal("wrong tail")}
 	link:=filepath.Join(root,"link")
 	if err:=os.Symlink(source,link);err!=nil{t.Fatal(err)}
@@ -120,7 +120,7 @@ func TestUnexpectedEvidencePreventsPublication(t *testing.T){
 
 func TestProfilesAndCancellation(t *testing.T) {
 	q,_,err:=parseArgs([]string{"--profile","quick"},io.Discard)
-	if err!=nil||!q.SkipLogs||q.MaxTotal!=64*mib||q.CommandLines {t.Fatalf("%+v %v",q,err)}
+	if err!=nil||q.SkipLogs||q.MaxTotal!=64*mib||q.CommandLines {t.Fatalf("%+v %v",q,err)}
 	d,_,err:=parseArgs([]string{"--profile","deep","--max-total-mib","12"},io.Discard)
 	if err!=nil||d.MaxTotal!=12*mib||d.LogHours!=168||d.CommandLines {t.Fatalf("%+v %v",d,err)}
 	if _,_,err:=parseArgs([]string{"--profile","bad"},io.Discard);err==nil{t.Fatal("invalid profile")}

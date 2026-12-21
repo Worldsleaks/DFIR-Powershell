@@ -13,7 +13,7 @@ from . import __version__
 
 ID = re.compile(r"[0-9a-f]{24}\Z")
 EVENT_ID = re.compile(r"e[0-9]{6}\Z")
-TYPES = {"process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner"}
+TYPES = {"process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner","process_cpu"}
 KNOWN_OUTCOMES = {"Collected","Partial","Skipped","Failed","NoData","NotApplicable","Unavailable","Error","NotPresent"}
 FIXED_ARTIFACTS = {"System Information/Processes.csv","System Information/Active Connections.csv",
                    "System Information/Recently Installed Software.csv","system/processes.jsonl","logs/journal.txt","network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt","network/socket-owners.jsonl"}
@@ -84,7 +84,7 @@ class CaseCatalog:
                 counts[state if state in KNOWN_OUTCOMES else "Other"]+=1
             return {"platform":e.info["platform"],"sealed_members":len(e.manifest),"outcomes":dict(counts),
                 "collection_status":e.meta.get("Status") if e.meta.get("Status") in ("Partial","CompletedWithRecordedOutcomes") else "Unknown",
-                "collection_limited":e.meta.get("Status")=="Partial" or bool(counts["Partial"] or counts["Failed"]),"evidence_sha256":e.info["input_sha256"],
+                "collection_limited":e.meta.get("Status")=="Partial" or bool(counts["Partial"] or counts["Failed"] or counts["Unavailable"]),"evidence_sha256":e.info["input_sha256"],
                 "external_digest_compared":bool(e.info.get("digest_compared")),"status_validated":e.info.get("status_validated") is True,
                 "limitation":"Collection outcomes are not evidence of absence of compromise."}
         return self._query(case_id,summary)

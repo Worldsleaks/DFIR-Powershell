@@ -138,7 +138,7 @@ func openRegular(path string)(*os.File,error){
 	f:=os.NewFile(uintptr(fd),path)
 	st,err:=f.Stat()
 	if err!=nil { f.Close(); return nil,err }
-	if !st.Mode().IsRegular() { f.Close(); return nil,fmt.Errorf("not a regular file: %s",path) }
+	if !st.Mode().IsRegular() || !os.SameFile(initial,st) { f.Close(); return nil,fmt.Errorf("not a stable regular file: %s",path) }
 	return f,nil
 }
 
@@ -184,6 +184,7 @@ func (c *collector) tail(name,source string){
 		// A truncation during acquisition, however, makes completeness uncertain.
 		if after.Size()<before.Size() { return joinDetail(detail,"source shrank during read"),errIncomplete }
 		if !after.ModTime().Equal(before.ModTime()) { detail=joinDetail(detail,"source modified during live acquisition") }
+        if start>0 { return joinDetail(detail,"earlier bytes excluded; first line may be incomplete"),errIncomplete }
 		return detail,nil
 	})
 }
@@ -196,6 +197,11 @@ func commandPath(name string) string {
 	}
 	return ""
 }
+type lineCounter struct { w io.Writer; lines int }
+func (l *lineCounter) Write(p []byte)(int,error){
+    n,err:=l.w.Write(p);l.lines+=bytes.Count(p[:n],[]byte{'\n'});return n,err
+}
+
 type cappedBuffer struct{ buf bytes.Buffer }
 func (b *cappedBuffer) Write(p []byte)(int,error){
 	n:=len(p); remain:=4096-b.buf.Len()
@@ -215,7 +221,8 @@ func (c *collector) command(name,tool string,args ...string){
 		cmd:=exec.CommandContext(ctx,path,args...)
 		cmd.Env=[]string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin","LANG=C","LC_ALL=C","SYSTEMD_PAGER=cat","SYSTEMD_COLORS=0","SYSTEMD_PAGERSECURE=1","HOME=/","PAGER=cat"}
 		cmd.Dir="/"
-		cmd.Stdout=w
+		counter:=&lineCounter{w:w}
+        cmd.Stdout=counter
 		var stderr cappedBuffer
 		cmd.Stderr=&stderr
 		cmd.WaitDelay=2*time.Second
@@ -228,6 +235,7 @@ func (c *collector) command(name,tool string,args ...string){
 		err:=cmd.Run()
 		detail:=strings.TrimSpace(stderr.String())
 		if ctx.Err()!=nil { return joinDetail(detail,"command timed out"),ctx.Err() }
+        if tool=="journalctl" && counter.lines>=c.cfg.JournalLines && err==nil{ return joinDetail(detail,"journal record limit reached; older records may be excluded"),errIncomplete }
 		return detail,err
 	})
 }

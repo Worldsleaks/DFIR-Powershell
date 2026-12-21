@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "2.5.0-rc.2"
+const version = "2.5.0-rc.3"
 const mib int64 = 1024 * 1024
 
 type config struct {
@@ -58,7 +58,6 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	f.Visit(func(x *flag.Flag){explicit[x.Name]=true})
 	switch c.Profile {
 	case "quick":
-		if !explicit["skip-logs"] {c.SkipLogs=true}
 		if !explicit["max-artifact-mib"] {*a=4}
 		if !explicit["max-total-mib"] {*t=64}
 		if !explicit["log-tail-mib"] {*l=1}

@@ -39,7 +39,7 @@ class Advanced(unittest.TestCase):
         rec=parse_xml(XML);self.assertEqual(rec["fields"]["event_id"],1);self.assertNotIn("SECRET",json.dumps(rec))
         with self.assertRaises(ValueError):parse_xml('<!DOCTYPE x>'+XML)
         rec["record"]=1
-        with self.evidence(extra={"Event Viewer/synthetic.evtx":b"fixture"}) as e,patch("artifacthog_analysis.evtx.decode_bytes",return_value={"records":[rec],"omitted":0,"limited":False}):
+        with self.evidence(extra={"Event Viewer/synthetic.evtx":b"fixture"}) as e,patch("artifacthog_analysis.evtx.decode_stream",return_value={"records":[rec],"omitted":0,"limited":False}):
             timeline=build_timeline(e)
         path=self.base/"rule.yml";path.write_text(RULE)
         result=evaluate(timeline,[path]);self.assertEqual(len(result["matches"]),1)

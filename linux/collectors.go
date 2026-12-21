@@ -27,7 +27,7 @@ func collectAll(c *collector) {
 		{"network/proc-udp.txt","/proc/net/udp"},{"network/proc-udp6.txt","/proc/net/udp6"},
 		{"network/proc-unix.txt","/proc/net/unix"},{"network/proc-route.txt","/proc/net/route"},
 		{"network/proc-ipv6-route.txt","/proc/net/ipv6_route"},{"network/proc-arp.txt","/proc/net/arp"},
-		{"network/proc-dev.txt","/proc/net/dev"},{"system/loadavg.txt","/proc/loadavg"},
+		{"network/proc-dev.txt","/proc/net/dev"},{"system/boot-id.txt","/proc/sys/kernel/random/boot_id"},{"system/loadavg.txt","/proc/loadavg"},
 		{"system/meminfo.txt","/proc/meminfo"},{"system/uptime.txt","/proc/uptime"},
 		{"system/cpu-stat.txt","/proc/stat"},{"system/cpuinfo.txt","/proc/cpuinfo"},
 		{"system/kernel-version.txt","/proc/version"},{"system/kernel-modules.txt","/proc/modules"},
@@ -55,7 +55,14 @@ func collectAll(c *collector) {
 		c.command("network/addresses.txt","ifconfig","-a")
 		c.command("network/ipv4-routes.txt","route","-n")
 	}
-	c.command("network/firewall-nft.txt","nft","list","ruleset")
+    // Give authentication and audit data priority over expensive inventories.
+    c.collectLogs()
+    if c.cfg.Profile!="quick" {
+        c.capture("system/process-cpu.jsonl","two bounded procfs CPU tick snapshots",func(w io.Writer)(string,error){
+            return collectProcessCPU(c.ctx,"/proc",w,c.cfg.MaxProcesses,time.Second)
+        })
+    } else { c.skip("system/process-cpu.jsonl","/proc/[pid]/stat","Skipped","Quick: second CPU snapshot excluded") }
+    c.command("network/firewall-nft.txt","nft","list","ruleset")
 	// Do not use commands which may automatically load legacy firewall kernel modules.
 	c.command("system/uname.txt","uname","-a")
 	c.command("system/who.txt","who")
@@ -64,7 +71,7 @@ func collectAll(c *collector) {
 	c.collectPackages()
 	c.collectServices()
 	c.capture("persistence/system-files.jsonl","system service, cron and loader metadata (bounded)",collectPersistence)
-	c.collectLogs()
+	// Logs were prioritized before inventories.
 }
 
 type procRow struct {
@@ -79,6 +86,9 @@ type procRow struct {
 	RSS string `json:"vm_rss,omitempty"`
 	Exe string `json:"executable,omitempty"`
 	StartTicks string `json:"start_ticks_since_boot,omitempty"`
+    UserTicks string `json:"user_cpu_ticks,omitempty"`
+    SystemTicks string `json:"system_cpu_ticks,omitempty"`
+    Cgroup string `json:"cgroup,omitempty"`
 	CommandLine []string `json:"command_line,omitempty"`
 	ReadErrors []string `json:"read_errors,omitempty"`
 }
@@ -118,10 +128,12 @@ func collectProcesses(out io.Writer,includeArgs bool,max int)(string,error){
 			// stat field 2 (comm) may contain spaces and parentheses.
 			if i:=strings.LastIndex(string(data),")"); i>=0 {
 				fields:=strings.Fields(string(data[i+1:]))
-				if len(fields)>19 { row.StartTicks=fields[19] }
+				if len(fields)>19 { row.StartTicks=fields[19]; row.UserTicks=fields[11]; row.SystemTicks=fields[12] }
 			}
 		}
-		if includeArgs {
+		if cg,err:=readSmall(filepath.Join(root,"cgroup"),16*1024);err==nil{row.Cgroup=strings.TrimSpace(string(cg))}
+        if row.StartTicks=="" {row.ReadErrors=append(row.ReadErrors,"stat identity unavailable");restricted++}
+        if includeArgs {
 			data,err:=readSmall(filepath.Join(root,"cmdline"),64*1024)
 			if err!=nil {
 				row.ReadErrors=append(row.ReadErrors,"cmdline: "+err.Error())
@@ -134,7 +146,7 @@ func collectProcesses(out io.Writer,includeArgs bool,max int)(string,error){
 		written++
 	}
 	detail:=fmt.Sprintf("visible PIDs=%d records=%d vanished=%d read errors=%d exe unavailable=%d; current PID namespace; command lines enabled=%v",seen,written,vanished,restricted,exeUnavailable,includeArgs)
-	if restricted>0 { return detail,errIncomplete }
+	if restricted>0 || exeUnavailable>0 { return detail,errIncomplete }
 	return detail,nil
 }
 
@@ -225,6 +237,7 @@ func collectPersistence(w io.Writer)(string,error){
 					if err==nil {
 						if hashed+int64(len(data))<=maxHashBytes {
 							sum:=sha256.Sum256(data);row["sha256"]=hex.EncodeToString(sum[:]);hashed+=int64(len(data))
+                            if strings.HasSuffix(path,".service") || strings.HasSuffix(path,".timer") { row["unit_directives"]=unitDirectives(data) }
 						}else{hashSkipped++;row["hash_note"]="hash read budget exceeded"}
 					}else{failed++;row["hash_error"]=err.Error()}
 				}else{hashSkipped++;row["hash_note"]="size or hash budget limit"}
@@ -241,21 +254,36 @@ func collectPersistence(w io.Writer)(string,error){
 }
 
 func (c *collector) collectLogs(){
-	if c.cfg.SkipLogs {
-		c.skip("logs/journal.txt","journalctl","Skipped","logs disabled by operator")
-		c.skip("logs/kernel.txt","dmesg","Skipped","logs disabled by operator")
-	}else{
-		// Native journal query; never export the raw journal or vacuum/rotate it.
-		c.command("logs/journal.txt","journalctl","--no-pager","--utc","-o","short-iso",
-			fmt.Sprintf("--since=-%dh",c.cfg.LogHours),"-n",strconv.Itoa(c.cfg.JournalLines))
-		c.command("logs/kernel.txt","dmesg")
-	}
-	for _,path:=range []string{"/var/log/auth.log","/var/log/secure","/var/log/syslog","/var/log/messages",
-		"/var/log/kern.log","/var/log/audit/audit.log","/var/log/cron","/var/log/daemon.log",
-		"/var/log/dpkg.log","/var/log/yum.log","/var/log/dnf.log","/var/log/zypp/history","/var/log/apk.log"}{
-		name:=strings.ReplaceAll(strings.TrimPrefix(path,"/var/log/"),"/","_")
-		c.tail(filepath.Join("logs","classic",name+".tail"),path)
-	}
+    paths:=[]string{"/var/log/auth.log","/var/log/secure","/var/log/audit/audit.log","/var/log/syslog","/var/log/messages",
+        "/var/log/kern.log","/var/log/cron","/var/log/daemon.log","/var/log/dpkg.log","/var/log/yum.log","/var/log/dnf.log","/var/log/zypp/history","/var/log/apk.log"}
+    tail:=func(path string){
+        name:=strings.ReplaceAll(strings.TrimPrefix(path,"/var/log/"),"/","_")
+        c.tail(filepath.Join("logs","classic",name+".tail"),path)
+    }
+    for _,path:=range paths[:3]{tail(path)}
+    if c.cfg.SkipLogs {
+        c.skip("logs/journal.jsonl","journalctl","Skipped","logs disabled by operator")
+        c.skip("logs/kernel.txt","dmesg","Skipped","logs disabled by operator")
+    }else{
+        args:=[]string{"--no-pager","--utc","-o","json","--output-fields=MESSAGE,SYSLOG_IDENTIFIER,_COMM,_PID,_UID,_HOSTNAME,_SYSTEMD_UNIT",
+            fmt.Sprintf("--since=-%dh",c.cfg.LogHours),"-n",strconv.Itoa(c.cfg.JournalLines)}
+        c.command("logs/journal.jsonl","journalctl",args...)
+        if last:=c.results[len(c.results)-1];last.Status=="Failed" && last.Bytes==0 {
+            // Older systemd versions may not support output-field selection.
+            c.command("logs/journal.txt","journalctl","--no-pager","--utc","-o","short-iso",
+                fmt.Sprintf("--since=-%dh",c.cfg.LogHours),"-n",strconv.Itoa(c.cfg.JournalLines))
+        }
+        c.command("logs/kernel.txt","dmesg")
+    }
+    for _,path:=range paths[3:]{tail(path)}
+    // Rotated logs are exact raw bytes (gzip stays compressed). No arbitrary globbing.
+    if c.cfg.SkipLogs || c.cfg.Profile=="quick" {
+        c.skip("logs/rotated/coverage","known classic log rotations","Skipped","disabled or Quick profile")
+        return
+    }
+    rotationLimit:=2
+    if c.cfg.Profile=="deep"{rotationLimit=7}
+    for _,path:=range paths{c.collectRotated(path,rotationLimit)}
 }
 
 // Scanner is used by tests to validate bounded JSONL evidence records without
