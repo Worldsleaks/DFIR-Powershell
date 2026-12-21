@@ -17,7 +17,15 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-The current source suite candidate is **3.0.0-rc.1** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+The current source suite candidate is **3.0.0-rc.2** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+
+## 3.0.0-rc.2 — deep-scan hotfixes
+
+- Fail-closed analysis on reread integrity errors; status CSV validation against v1 metadata and manifest.
+- Invariant Windows UTC timestamps, architecture-aware Linux socket decoding, and improved temporal PID checks.
+- MCP session-bound case identity and bounded pagination; no new write or execution permissions.
+- Report SHA-256 inventory, restrictive POSIX output permissions and parser coverage.
+- CI dependencies pinned to official Node.js 24 action commits and tracked by Dependabot.
 
 ## Acquisition profiles
 
@@ -28,7 +36,7 @@ Both collectors provide [Quick, Standard and Deep profiles](profiles/README.md) 
 | | Windows | Linux |
 |---|---|---|
 | **Collector** | [ArtifactHog.ps1](windows/ArtifactHog.ps1) | [ArtifactHog Linux](linux/) |
-| **Current version** | `2.4.0-rc.1` | `2.4.0-rc.1` |
+| **Current version** | `2.4.0-rc.2` | `2.4.0-rc.1` |
 | **Runtime** | Windows PowerShell 5.1 / PowerShell 7.x | Static Go ELF; no runtime installation |
 | **Distribution** | [Windows script and checksum](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml) | [Linux binaries and checksums](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) |
 | **Documentation** | [Windows guide](windows/README.md) | [Linux guide](linux/README.md) |
@@ -68,7 +76,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Verify evidence independently
 
-[ArtifactHog Verify](verify/README.md) (currently 2.2.0-rc.2) is a read-only offline CLI for Linux, Windows and macOS analyst workstations. Download the `artifacthog-verify-binaries` package from a successful verifier CI run. It validates the full sealed file manifest, rejects unexpected/nonregular files and unsafe ZIP paths, and compares an externally recorded SHA-256 if provided. Verification never extracts an archive and is not proof of authenticity or acquisition completeness.
+[ArtifactHog Verify](verify/README.md) (currently 2.2.0-rc.3) is a read-only offline CLI for Linux, Windows and macOS analyst workstations. Download the `artifacthog-verify-binaries` package from a successful verifier CI run. It validates the full sealed file manifest and v1 status rows against metadata and sealed sizes, rejects unexpected/nonregular files and unsafe ZIP paths, and compares an externally recorded SHA-256 if provided. Verification never extracts an archive and is not proof of authenticity or acquisition completeness.
 
 ```bash
 ./artifacthog-verify-linux-amd64 --json /mnt/evidence/DFIR-example.zip
@@ -76,7 +84,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.0.0-rc.2) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst
@@ -84,11 +92,11 @@ python -m artifacthog_analysis.timeline /evidence/case.zip --verifier /trusted/a
 python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/artifacthog-verify --sha256 EXPECTED_SHA256 --output /analysis/report-001
 ```
 
-- **Timeline:** UTC normalization, original or observed timestamp basis, artifact SHA-256 and source record; candidate PID parent/connection links.
-- **Reports:** offline HTML, full JSON, event CSV and correlation CSV; new output directory only.
-- **MCP:** optional official Python SDK; local stdio, explicit consent to model access, fixed authorized case root and verifier, redacted read-only tools. See the [MCP configuration guide](analyst/README.md#mcp-server-300-candidate). A client may send results to a remote model; obtain approval and use protected offline copies.
+- **Timeline:** UTC normalization, original or observed timestamp basis, artifact SHA-256 and source record; candidate PID parent/connection links with temporal conflict rejection, and explicit parser coverage.
+- **Reports:** offline HTML, full JSON, event CSV and correlation CSV with final SHA-256 inventory; new output directory only.
+- **MCP:** optional official Python SDK; local stdio, explicit consent to model access, fixed authorized case root and verifier, redacted read-only tools with pagination and case-digest binding per session. See the [MCP configuration guide](analyst/README.md#mcp-server-300-candidate). A client may send results to a remote model; obtain approval and use protected offline copies.
 
-The analyst supports selected process, Windows TCP and MSI records, Linux journal and unambiguous classic/audit timestamps. Native EVTX and browser databases, Linux socket ownership, ambiguous syslog timestamps and exhaustive incident attribution are not yet decoded. Candidate associations do not establish compromise or attribution.
+The analyst supports selected process, Windows TCP and MSI records, Linux TCP/UDP IPv4/IPv6 socket snapshots, journal and unambiguous classic/audit timestamps. Native EVTX and browser databases, Linux socket-to-PID ownership, ambiguous syslog timestamps and exhaustive incident attribution are not yet decoded. Candidate associations do not establish compromise or attribution. A changed or unreadable sealed artifact stops analysis; parsing limits and malformed records are explicitly disclosed.
 
 ## Artifact coverage
 
@@ -164,7 +172,7 @@ ArtifactHog/
 ## Validation
 
 - **Windows:** parser and synthetic evidence-integrity tests on Windows PowerShell 5.1 and PowerShell 7.
-- **Linux:** unit tests, static analysis, four static architecture builds and unprivileged amd64 container smoke tests on Debian, Ubuntu, Alpine, Rocky Linux, Amazon Linux and openSUSE.
+- **Linux:** unit tests, static analysis, four static architecture builds and unprivileged amd64 collector → independent verifier container integration tests on Debian, Ubuntu, Alpine, Rocky Linux, Amazon Linux and openSUSE.
 - **Analyst:** synthetic Windows/Linux evidence, ZIP/directory verification, timeline correlation, report escaping and MCP SDK protocol tests on Windows, Linux and macOS.
 - **Scope:** CI does not certify complete acquisition on real enterprise machines. Full systemd, MDE Live Response, legacy kernel, hardened environment and native non-amd64 testing remain pending.
 

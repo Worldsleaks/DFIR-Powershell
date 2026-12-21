@@ -19,7 +19,7 @@ const legacyWindowsMeta = `{"Version":"2.0.0-rc.1","CaseId":"TEST","ComputerName
 
 func digest(b []byte) string { h:=sha256.Sum256(b);return hex.EncodeToString(h[:]) }
 func fixture(meta string,bom bool)map[string][]byte{
-	files:=map[string][]byte{"acquisition.json":[]byte(meta),"acquisition-status.csv":[]byte("Artifact,Source,Status,StartedUtc,EndedUtc,Bytes,Detail\n"),"ArtifactHog.log":[]byte("synthetic\n"),"nested/readme.txt":[]byte("data"),".hidden":[]byte("hidden")}
+	files:=map[string][]byte{"acquisition.json":[]byte(meta),"acquisition-status.csv":[]byte("Artifact,Source,Status,StartedUtc,EndedUtc,Bytes,Detail\nnested/readme.txt,fixture,Collected,2026-01-01T00:00:00Z,2026-01-01T00:00:01Z,4,\n"),"ArtifactHog.log":[]byte("synthetic\n"),"nested/readme.txt":[]byte("data"),".hidden":[]byte("hidden")}
 	if bom {files["acquisition.json"]=append([]byte{0xef,0xbb,0xbf},files["acquisition.json"]...)}
 	var b bytes.Buffer
 	if bom {b.Write([]byte{0xef,0xbb,0xbf})}
@@ -47,7 +47,7 @@ func zipFixture(t *testing.T,files map[string][]byte,legacy bool,extra func(*zip
 func TestDirectoryAndExternalHash(t *testing.T){
 	files:=fixture(linuxMeta,false);p:=dirFixture(t,files)
 	var r report
-	if err:=inspect(p,digest(files[manifest]),&r);err!=nil||r.Files!=5||r.Schema!="1.0.0"||!r.DigestCompared{t.Fatalf("%+v %v",r,err)}
+	if err:=inspect(p,digest(files[manifest]),&r);err!=nil||r.Files!=5||r.Schema!="1.0.0"||!r.DigestCompared||!r.StatusValidated{t.Fatalf("%+v %v",r,err)}
 	if err:=inspect(p,strings.Repeat("0",64),&report{});err==nil{t.Fatal("wrong hash accepted")}
 	if err:=os.WriteFile(filepath.Join(p,"nested","readme.txt"),[]byte("evil"),0600);err!=nil{t.Fatal(err)}
 	if err:=inspect(p,"",&report{});err==nil{t.Fatal("same-size tampering accepted")}
@@ -133,4 +133,28 @@ func TestDigestComparedOnInvalidZIP(t *testing.T) {
 	if err:=os.WriteFile(p,data,0600);err!=nil{t.Fatal(err)}
 	var r report
 	if err:=inspect(p,digest(data),&r);err==nil||!r.DigestCompared{t.Fatalf("%+v %v",r,err)}
+}
+
+func TestStatusSemanticChecks(t *testing.T) {
+    for _,state:=range []string{"unknown","wrong_bytes","missing_collected","count_mismatch","bad_time"} {
+        t.Run(state,func(t *testing.T){
+            f:=fixture(linuxMeta,false)
+            old:=string(f["acquisition-status.csv"])
+            updated:=old
+            switch state {
+            case "unknown":updated=strings.Replace(old,",Collected,",",Other,",1)
+            case "wrong_bytes":updated=strings.Replace(old,",4,\n",",5,\n",1)
+            case "missing_collected":updated=strings.Replace(old,"nested/readme.txt","missing.txt",1)
+            case "count_mismatch":updated=strings.Replace(old,",Collected,",",Partial,",1)
+            case "bad_time":updated=strings.Replace(old,"2026-01-01T00:00:00Z","invalid",1)
+            }
+            f["acquisition-status.csv"]=[]byte(updated)
+            // Re-seal the status change to prove the semantic check, not a hash mismatch.
+            var b bytes.Buffer
+            w:=csv.NewWriter(&b);_ = w.Write([]string{"Path","Bytes","SHA256"})
+            for name,data:=range f{if name!=manifest{_ = w.Write([]string{name,fmt.Sprint(len(data)),digest(data)})}}
+            w.Flush();f[manifest]=b.Bytes()
+            if err:=inspect(dirFixture(t,f),"",&report{});err==nil{t.Fatal("accepted inconsistent status envelope")}
+        })
+    }
 }

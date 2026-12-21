@@ -88,6 +88,11 @@ try {
         [IO.Directory]::Delete($junction)
     }
     Assert-ArtifactHogTest (Test-Path -LiteralPath $outsideFile -PathType Leaf) 'Junction target must remain untouched.'
+    $utc=[DateTime]::SpecifyKind([DateTime]::new(2026,1,1,10,0,0),[DateTimeKind]::Utc)
+    Assert-ArtifactHogTest ((ConvertTo-ArtifactHogUtcTimestamp $utc) -eq '2026-01-01T10:00:00.0000000Z') 'UTC export must be invariant.'
+    $offset=[DateTimeOffset]::new(2026,1,1,12,0,0,[TimeSpan]::FromHours(2))
+    Assert-ArtifactHogTest ((ConvertTo-ArtifactHogUtcTimestamp $offset) -eq '2026-01-01T10:00:00.0000000Z') 'Offset export must normalize UTC.'
+    Assert-ArtifactHogTest ($null -eq (ConvertTo-ArtifactHogUtcTimestamp 'ambiguous local text')) 'Ambiguous string must not be interpreted.'
     $quickPolicy=New-ArtifactHogPolicy -Profile Quick
     Assert-ArtifactHogTest ($quickPolicy.MaxTotal -eq 64MB -and $quickPolicy.Duration -eq 120) 'Quick defaults incorrect.'
     $stopFlag=Join-Path $testRoot 'stop-operator'

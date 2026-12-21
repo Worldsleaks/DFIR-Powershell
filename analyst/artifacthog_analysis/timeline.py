@@ -7,7 +7,8 @@ import io
 import ipaddress
 import json
 import re
-from .evidence import Evidence, safe_output
+from .evidence import Evidence, AnalysisLimitError, safe_output
+from . import __version__
 
 MAX_EVENTS = 20000
 MAX_CORRELATIONS = 20000
@@ -41,6 +42,14 @@ def addr(value):
     except (ValueError, TypeError):
         return None
 
+def proc_endpoint(value, width, byteorder):
+    address, separator, port = value.partition(":")
+    if not separator or len(address)!=width or len(port)!=4 or not re.fullmatch(r"[0-9A-Fa-f]+",address+port):
+        raise ValueError("invalid procfs endpoint")
+    # Linux displays IPv4 and each IPv6 32-bit word in the capture host's byte order.
+    raw=b"".join(int(address[i:i+8],16).to_bytes(4,byteorder) for i in range(0,width,8))
+    return str(ipaddress.ip_address(raw)),int(port,16)
+
 def source_rows(data):
     reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig", errors="strict"), newline=""))
     for i, row in enumerate(reader, 2):
@@ -48,6 +57,8 @@ def source_rows(data):
 
 def build_timeline(evidence):
     events, warnings, correlations = [], [], []
+    limited=False
+    coverage={}
     observed = {}
     counts = collections.Counter()
     for row in evidence.status:
@@ -61,7 +72,7 @@ def build_timeline(evidence):
 
     def add(name, row, kind, event_time=None, fields=None):
         if len(events) >= MAX_EVENTS:
-            raise ValueError("event cap reached")
+            raise AnalysisLimitError("event cap reached")
         # No raw messages, command-line arguments, browser contents or account credentials.
         source = {"artifact": name, "record": row, "sha256": evidence.manifest[name][1]}
         event = {"id": f"e{len(events)+1:06d}", "timestamp": event_time or observed.get(name) or default_time,
@@ -70,13 +81,27 @@ def build_timeline(evidence):
         events.append(event)
 
     def parse(name, parser):
+        nonlocal limited
         if name not in evidence.manifest:
             return
+        before=len(events)
+        warning_count=len(warnings)
+        coverage[name]={"events":0,"status":"parsed"}
         try:
+            # Integrity errors deliberately propagate; only policy limits and parser
+            # failures may produce a partial timeline.
             data = evidence.read(name)
-            parser(name, data)
-        except (ValueError, UnicodeError, csv.Error, OSError, json.JSONDecodeError) as e:
-            warnings.append({"artifact": name, "reason": type(e).__name__ + ": parser or analysis limit; some records may be omitted"})
+        except AnalysisLimitError:
+            warnings.append({"artifact":name,"reason":"analysis byte budget exceeded"})
+        else:
+            try:
+                parser(name, data)
+            except (ValueError, UnicodeError, csv.Error, RecursionError):
+                warnings.append({"artifact": name, "reason": "parser or analysis limit; some records may be omitted"})
+        coverage[name]["events"]=len(events)-before
+        if len(warnings)>warning_count:
+            coverage[name]["status"]="limited"
+            limited=True
 
     def win_process(name, data):
         for i, row in source_rows(data):
@@ -85,14 +110,19 @@ def build_timeline(evidence):
                 add(name,i,"process",timestamp(row.get("CreationDate")),{"pid":pid,"ppid":num(row.get("ParentProcessId")),"name":clean(row.get("Name"))})
 
     def linux_process(name,data):
-        for i,line in enumerate(data.splitlines(),1):
-            row=json.loads(line)
-            if not isinstance(row,dict):
-                raise ValueError("invalid process row")
-            pid=num(row.get("pid"))
-            if pid is not None:
-                # /proc start ticks alone cannot establish UTC without clock tick frequency.
-                add(name,i,"process",None,{"pid":pid,"ppid":num(row.get("ppid")),"name":clean(row.get("name"))})
+        omitted=0
+        for i,line in enumerate(io.BytesIO(data),1):
+            try:
+                row=json.loads(line)
+                if not isinstance(row,dict) or num(row.get("pid")) is None:
+                    raise ValueError("invalid process row")
+            except (ValueError,UnicodeError,RecursionError):
+                omitted+=1
+                continue
+            # /proc start ticks alone cannot establish UTC without clock tick frequency.
+            add(name,i,"process",None,{"pid":num(row["pid"]),"ppid":num(row.get("ppid")),"name":clean(row.get("name"))})
+        if omitted:
+            warnings.append({"artifact":name,"reason":f"{omitted} invalid process records omitted"})
 
     def win_connection(name,data):
         for i,row in source_rows(data):
@@ -108,7 +138,7 @@ def build_timeline(evidence):
 
     def text_logs(name,data):
         omitted=0
-        for i,line in enumerate(data.decode("utf-8",errors="replace").splitlines(),1):
+        for i,line in enumerate(io.StringIO(data.decode("utf-8",errors="replace")),1):
             first=line.split(maxsplit=1)
             t=timestamp(first[0]) if first else None
             event_type="log_event"
@@ -131,14 +161,47 @@ def build_timeline(evidence):
         if omitted:
             warnings.append({"artifact":name,"reason":f"{omitted} lines without unambiguous UTC timestamps omitted"})
 
+    def linux_socket(name,data):
+        arch=evidence.meta.get("Architecture")
+        byteorder={"amd64":"little","arm64":"little","ppc64le":"little","s390x":"big"}.get(arch)
+        if not byteorder:
+            warnings.append({"artifact":name,"reason":"unknown capture architecture; endpoint byte order not inferred"})
+            return
+        width=32 if name.endswith("6.txt") else 8
+        protocol="tcp" if "proc-tcp" in name else "udp"
+        omitted=0
+        for i,line in enumerate(io.BytesIO(data),1):
+            parts=line.split()
+            if i==1 and b"local_address" in parts:
+                continue
+            if not parts:
+                continue
+            try:
+                if len(parts)<4 or not re.fullmatch(rb"[0-9A-Fa-f]{2}",parts[3]):
+                    raise ValueError("bad socket row")
+                local,lp=proc_endpoint(parts[1].decode("ascii"),width,byteorder)
+                remote,rp=proc_endpoint(parts[2].decode("ascii"),width,byteorder)
+                state=parts[3].decode("ascii").upper()
+            except (ValueError,UnicodeError):
+                omitted+=1
+                continue
+            # Snapshot from this acquisition's network namespace. No PID inferred.
+            add(name,i,"network_connection",None,{"protocol":protocol,"address_family":"IPv6" if width==32 else "IPv4",
+                "local_address":local,"local_port":lp,"remote_address":remote,"remote_port":rp,
+                "state_code":state,"pid":None})
+        if omitted:
+            warnings.append({"artifact":name,"reason":f"{omitted} malformed socket rows omitted"})
+
     parse("System Information/Processes.csv",win_process)
     parse("System Information/Active Connections.csv",win_connection)
     parse("System Information/Recently Installed Software.csv",win_install)
     parse("system/processes.jsonl",linux_process)
     parse("logs/journal.txt",text_logs)
-    for name in sorted(evidence.manifest):
-        if name.startswith("logs/classic/") and name.endswith(".tail"):
-            parse(name,text_logs)
+    for basename in ("auth.log","secure","syslog","messages","kern.log","audit_audit.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"):
+        parse("logs/classic/"+basename+".tail",text_logs)
+    # Append new event sources after legacy ones; reference IDs are version-specific.
+    for name in ("network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"):
+        parse(name,linux_socket)
 
     pids=collections.defaultdict(list)
     for ev in events:
@@ -149,7 +212,13 @@ def build_timeline(evidence):
         target=fld.get("ppid") if ev["type"]=="process" else fld.get("pid") if ev["type"]=="network_connection" else None
         matched=pids.get(target,[])
         if target and len(matched)==1 and matched[0]["id"]!=ev["id"]:
+            # A process created after a known child/connection creation cannot
+            # establish ownership of that earlier event (PID reuse).
+            parent=matched[0]
+            if ev["time_basis"]==parent["time_basis"]=="source" and parent["timestamp"]>ev["timestamp"]:
+                continue
             if len(correlations)>=MAX_CORRELATIONS:
+                limited=True
                 warnings.append({"reason":"correlation cap reached"})
                 break
             correlations.append({"from":ev["id"],"to":matched[0]["id"],
@@ -157,9 +226,9 @@ def build_timeline(evidence):
                 "confidence":"candidate_same_acquisition", "limitation":"PID reuse and collection timing may affect association"})
     events.sort(key=lambda e:(e["timestamp"],e["id"]))
     warnings.append({"reason":"Native EVTX, browser databases, timezone-ambiguous classic logs and Linux socket ownership are not decoded. No absence-of-compromise inference."})
-    return {"schema":"artifacthog.timeline/1","platform":evidence.info["platform"],"evidence_sha256":evidence.info["input_sha256"],
+    return {"schema":"artifacthog.timeline/1","analysis_version":__version__,"analysis_limited":limited,"coverage":coverage,"platform":evidence.info["platform"],"evidence_sha256":evidence.info["input_sha256"],
             "manifest_sha256":evidence.manifest_digest,"collection_status":evidence.meta.get("Status"),
-            "digest_compared":bool(evidence.info.get("digest_compared")),"outcomes":dict(counts),
+            "digest_compared":bool(evidence.info.get("digest_compared")),"status_validated":evidence.info.get("status_validated") is True,"outcomes":dict(counts),
             "events":events,"correlations":correlations,"warnings":warnings}
 
 def main(argv=None):
@@ -171,7 +240,9 @@ def main(argv=None):
         output=safe_output(args.output,args.evidence)
         with Evidence(args.evidence,args.verifier,args.sha256) as evidence:
             result=build_timeline(evidence)
-        with output.open("x", encoding="utf-8") as f:
+        import os
+        fd=os.open(output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w",encoding="utf-8") as f:
             json.dump(result,f,ensure_ascii=True,indent=2);f.write("\n")
         print(f"Timeline: {len(result['events'])} events, {len(result['correlations'])} candidate correlations")
     except (ValueError,OSError,TimeoutError) as e:

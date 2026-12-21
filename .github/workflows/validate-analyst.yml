@@ -1,9 +1,9 @@
 name: ArtifactHog offline analyst validation
 on:
   push:
-    paths: ['analyst/**', 'verify/**', '.github/workflows/validate-analyst.yml']
+    paths: ['analyst/**', 'verify/**', 'scripts/package-analyst.py', '.github/workflows/validate-analyst.yml']
   pull_request:
-    paths: ['analyst/**', 'verify/**', '.github/workflows/validate-analyst.yml']
+    paths: ['analyst/**', 'verify/**', 'scripts/package-analyst.py', '.github/workflows/validate-analyst.yml']
   workflow_call:
 permissions:
   contents: read
@@ -16,14 +16,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6, Node.js 24
         with:
           go-version: '1.26.x'
           cache: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6, Node.js 24
         with:
           python-version: '3.12'
       - name: Build trusted verifier
@@ -44,17 +44,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6, Node.js 24
         with:
           python-version: '3.12'
       - name: Package analyst source distribution
         run: python scripts/package-analyst.py analyst analyst-dist
       - name: Check distribution
         run: (cd analyst-dist && sha256sum -c SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
         with:
           name: artifacthog-analyst
           path: analyst-dist/

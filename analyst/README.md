@@ -10,7 +10,7 @@ python -m artifacthog_analysis.timeline /cases/DFIR-fixture.zip --verifier /trus
 
 Omit --sha256 only if no external trusted digest is available; internal consistency does not establish authenticity. Input must be a stable, read-only offline copy. The verifier is an operator-configured executable, never derived from case input. Files parsed by the analyst are rehashed against their manifest; ZIP paths are not extracted. Limits are 32 MiB per artifact, 128 MiB of parsed bytes, 20,000 events and 20,000 correlations. The output must be new and outside evidence. Malformed or oversized source data produces explicit coverage warnings, not silent conclusions.
 
-Supported: Windows process/connection/MSI CSV, Linux process JSONL, ISO-time journal and classic logs, Linux audit epoch records. Timestamps without a timezone are not guessed; process or connection snapshots use collector end observations where needed. PID associations are **candidate same-acquisition links**, not proof of process identity or malicious activity. Native EVTX, browser databases, ambiguous syslog timestamps and Linux socket ownership are not decoded. Raw log messages and command-line arguments are excluded from timeline output.
+Supported: Windows process/connection/MSI CSV, Linux process JSONL, ISO-time journal and classic logs, Linux audit epoch records. Timestamps without a timezone are not guessed; process or connection snapshots use collector end observations where needed. PID associations are **candidate same-acquisition links**, not proof of process identity or malicious activity. Native EVTX, browser databases, ambiguous syslog timestamps and Linux socket-to-PID ownership are not decoded. Raw log messages and command-line arguments are excluded from timeline output.
 
 Each event cites the sealed artifact path, SHA-256 and logical record number (CSV data rows start at 2; JSONL/log lines start at 1). JSON is versioned as artifacthog.timeline/1. This is not a forensic imaging or enterprise certification.
 
@@ -21,7 +21,7 @@ Run from the analyst directory with Python 3.11+:
 python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/artifacthog-verify --sha256 EXPECTED_SHA256 --output /analysis/report-001
 ```
 
-Creates a **new** directory with self-contained offline `report.html`, full `report.json`, `events.csv`, and `correlations.csv`. The HTML shows up to 1,000 events and links no external resources. CSV exports neutralize formula-like cells; JSON preserves normalized values. Report files contain potentially sensitive forensic identifiers: store them with approved access controls (POSIX restrictive creation modes; configure Windows ACLs separately). Neither report generation nor timeline analysis modifies evidence. An interrupted or failed write may leave an incomplete output directory; do not treat it as a finished report.
+Creates a **new** directory with self-contained offline `report.html`, full `report.json`, `events.csv`, and `correlations.csv`, plus `SHA256SUMS`. Verify every listed report digest and the expected four-file report inventory before use. The HTML shows up to 1,000 events and links no external resources. CSV exports neutralize formula-like cells; JSON preserves normalized values. Report files contain potentially sensitive forensic identifiers: store them with approved access controls (POSIX restrictive creation modes; configure Windows ACLs separately). Neither report generation nor timeline analysis modifies evidence. An interrupted or failed write may leave an incomplete output directory; do not treat it as a finished report.
 
 ## MCP server (3.0.0 candidate)
 The optional local MCP server uses the official Python SDK version specified in
@@ -82,3 +82,11 @@ SHA-256 hashes. Restart after changing the case catalog. A verification without
 an independent digest checks internal consistency only. The server serializes
 case analyses (one at a time), re-verifies on each query, and is intended for
 stable offline copies, not concurrently changing or actively hostile filesystems.
+
+### 3.0.0-rc.2 reliability and coverage
+
+- Use Verify 2.2.0-rc.3 or later for v1 status validation. An evidence hash/reread failure aborts timeline, report and MCP queries; parser/budget limitations set `analysis_limited` and per-artifact `coverage`.
+- Linux procfs TCP/UDP IPv4 and IPv6 records are normalized from sealed snapshots on amd64, arm64, ppc64le and s390x. Unknown capture architecture is reported rather than inferred. Snapshot time is collector-end observation; no Linux PID ownership is invented.
+- MCP searches support `offset` (0–20,000) with at most 100 results per call and a `next_offset` when more results exist in the bounded parsed subset.
+- Once verified, a case ID is bound to the first evidence digest during the server session. Replacement with new content requires an analyst-reviewed restart. This session binding is not an independently recorded external digest. Event IDs are scoped to evidence digest and analysis version; do not compare IDs across parser versions.
+- The report checksum inventory is written last. Validate all four expected filenames and SHA-256 values; an incomplete output is not a finished report. No claim of signature or forensic authenticity is made.

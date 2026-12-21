@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import tempfile
 import unittest
@@ -26,7 +27,10 @@ class ReportTests(unittest.TestCase):
             with (out/"events.csv").open(newline="") as f:
                 self.assertEqual(next(csv.DictReader(f))["artifact"],"'=formula")
             self.assertEqual(json.loads((out/"report.json").read_text())["timeline"],timeline)
-            self.assertEqual(len(list(out.iterdir())),4)
+            self.assertEqual(len(list(out.iterdir())),5)
+            for line in (out/"SHA256SUMS").read_text().splitlines():
+                checksum,name=line.split("  ")
+                self.assertEqual(checksum,hashlib.sha256((out/name).read_bytes()).hexdigest())
             with self.assertRaises(ValueError):write_report(timeline,out,root)
             with self.assertRaises(ValueError):write_report(timeline,root/"report",root)
     def test_spreadsheet(self):
