@@ -142,7 +142,7 @@ Stable v3.31.0 published after all 22 validation/publication jobs passed (integr
 Next: complete native JumpList/UserAssist/BAM/DAM and Windows journal acquisition,
 approved filesystem ACL/xattr metadata, resumable acquisition with verified
 checkpoints;
-3.35 governance, 3.36 enterprise validation, 4.0 stable after measured coverage.
+3.36 enterprise validation, 4.0 stable after measured coverage.
 
 ## 3.32.0 — Adaptive Incident Response
 
@@ -158,4 +158,4 @@ Stable [v3.34.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.34.0
 
 ## 3.35.0 — Forensic Governance
 
-Source milestone: independent trust roster, signed custody checkpoints, two-party transfer, separate minimized AI share/private mapping and exact source citation review. [Operator guide](analyst/GOVERNANCE_GUIDE.md). Stable publication pending native validation and release gates.
+Stable [v3.35.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.35.0) published after 22/22 validation/publication jobs passed. Independent trust roster, signed custody checkpoints, two-party transfer, separate minimized AI share/private mapping and exact HMAC source citation review. [Operator guide](analyst/GOVERNANCE_GUIDE.md). Next: 3.36 enterprise validation.
