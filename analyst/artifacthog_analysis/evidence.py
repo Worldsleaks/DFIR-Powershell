@@ -78,7 +78,9 @@ class Evidence:
             if self.path.is_file():
                 if self.path.stat().st_size > 64*1024**3:
                     raise ValueError("archive exceeds input limit")
-                self.handle = self.path.open("rb")
+                # Unbuffered so seek offsets remain valid when the verified
+                # descriptor is passed directly to a native age subprocess.
+                self.handle = self.path.open("rb", buffering=0)
                 if hashlib.file_digest(self.handle, "sha256").hexdigest() != self.info["input_sha256"].lower():
                     raise ValueError("archive changed after verification")
                 self.handle.seek(0)

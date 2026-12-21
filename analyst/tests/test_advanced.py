@@ -7,7 +7,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
-from test_timeline import fixture,fake_verify
+from test_timeline import fixture,fake_verify,digest
 from artifacthog_analysis.evidence import Evidence
 from artifacthog_analysis.timeline import build_timeline
 from artifacthog_analysis.evtx import parse_xml,decode_bytes
@@ -91,6 +91,16 @@ class Advanced(unittest.TestCase):
             self.assertTrue(verify_signature(e,pub,sig)["valid"])
             sig.write_bytes(b"0"*64)
             with self.assertRaises(ValueError):verify_signature(e,pub,sig)
+    def test_verified_descriptor_offset(self):
+        import sys
+        records=fixture(self.base/"case")
+        archive=self.base/"case.zip"
+        with zipfile.ZipFile(archive,"w") as z:
+            for name,data in records.items():z.writestr(name,data)
+        with Evidence(archive,"unused",verify_fn=fake_verify) as e:
+            e.handle.seek(0)
+            copied=subprocess.check_output([sys.executable,"-c","import sys;sys.stdout.buffer.write(sys.stdin.buffer.read())"],stdin=e.handle)
+            self.assertEqual(copied,archive.read_bytes())
     @unittest.skipUnless(os.environ.get("ARTIFACTHOG_AGE_REQUIRED"),"age and actual verifier required")
     def test_age_roundtrip(self):
         from artifacthog_analysis.custody import encrypt,decrypt
@@ -103,5 +113,5 @@ class Advanced(unittest.TestCase):
             for name,data in records.items():z.writestr(name,data)
         age=Path(shutil.which("age")).resolve();verifier=os.environ["ARTIFACTHOG_VERIFY"]
         with Evidence(archive,verifier) as e:encrypt(e,age,recipient,self.base/"encrypted.age")
-        decrypt(self.base/"encrypted.age",age,key,self.base/"decrypted.zip",verifier)
+        decrypt(self.base/"encrypted.age",age,key,self.base/"decrypted.zip",verifier,digest(archive.read_bytes()))
         self.assertEqual(archive.read_bytes(),(self.base/"decrypted.zip").read_bytes())
