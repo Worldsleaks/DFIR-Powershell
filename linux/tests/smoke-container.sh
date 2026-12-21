@@ -3,6 +3,7 @@
 set -euo pipefail
 image="$1"
 binary=$(realpath "$2")
+verifier=$(realpath "$3")
 out=$(mktemp -d)
 trap 'sudo rm -rf -- "$out"' EXIT
 chmod 0777 "$out"
@@ -63,3 +64,16 @@ with zipfile.ZipFile(archive) as z:
         assert hashlib.sha256(z.read(p)).digest() == hashlib.sha256((root / p).read_bytes()).digest()
 print("Container acquisition, manifest and ZIP verified")
 PY
+
+# Use the independent verifier against copies owned by the synthetic container
+# UID, not against the host. Execute at the same unprivileged UID.
+install -m 0755 "$verifier" "$out/verify-smoke"
+shopt -s nullglob
+archives=("$out"/DFIR-*.zip)
+[ "${#archives[@]}" -eq 1 ]
+archive="${archives[0]}"
+actual=$(sudo -u '#65534' "$out/verify-smoke" --json "$archive")
+python3 -c 'import json,sys;r=json.loads(sys.argv[1]);assert r["verified"] and r["status_validated"]' "$actual"
+directory="${archive%.zip}"
+actual=$(sudo -u '#65534' "$out/verify-smoke" --json "$directory")
+python3 -c 'import json,sys;r=json.loads(sys.argv[1]);assert r["verified"] and r["status_validated"]' "$actual"

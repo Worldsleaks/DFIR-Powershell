@@ -7,12 +7,17 @@ on:
       - 'scripts/package-release.py'
       - 'scripts/package-analyst.py'
       - 'scripts/test_package_release.py'
+      - 'VERSION'
+      - 'analyst/**'
+      - 'verify/**'
+      - 'windows/**'
+      - 'linux/**'
   workflow_dispatch:
     inputs:
       tag:
         description: 'Release candidate tag (vX.Y.Z-rc.N)'
         required: true
-        default: 'v3.0.0-rc.1'
+        default: 'v3.0.0-rc.2'
         type: string
 permissions:
   contents: read
@@ -35,14 +40,14 @@ jobs:
     env:
       TAG: ${{ inputs.tag || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6, Node.js 24
         with:
           go-version: '1.26.x'
           cache: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7, Node.js 24
         with:
           path: packages
       - name: Test release packaging
@@ -64,7 +69,7 @@ jobs:
         run: |
           python3 scripts/package-release.py packages release --tag "$TAG" --commit "$GITHUB_SHA" --include-sbom
           (cd release && sha256sum -c SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
         with:
           name: artifacthog-release-candidate
           path: release/
@@ -83,17 +88,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7, Node.js 24
         with:
           name: artifacthog-release-candidate
           path: release
       - name: Check distribution checksums
         run: (cd release && sha256sum -c SHA256SUMS)
       - name: Attest the validated release assets
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4, Node.js 24
         with:
           subject-path: 'release/*'
       - name: Publish prerelease without overwriting existing tags or releases

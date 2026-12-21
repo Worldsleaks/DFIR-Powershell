@@ -3,6 +3,7 @@ import argparse
 import collections
 import csv
 import html
+import hashlib
 import json
 import os
 from .evidence import Evidence, safe_output
@@ -44,10 +45,11 @@ def render_html(timeline, summary):
         '<meta name="viewport" content="width=device-width,initial-scale=1"><title>ArtifactHog forensic report</title>'
         '<style>body{font:16px system-ui;margin:2rem;color:#17233a;background:#f8fafc}table{border-collapse:collapse;width:100%;font-size:13px;background:white}td,th{border:1px solid #d6dde4;padding:.5rem;text-align:left;overflow-wrap:anywhere;max-width:28rem}th{background:#e5edf5}code{overflow-wrap:anywhere}h2{margin-top:2rem}</style></head><body>'
         '<h1>ArtifactHog — forensic report</h1><p>Verified internal consistency is not proof of authenticity or absence of compromise. Correlations are candidates, not attribution.</p>'
-        f'<p>Platform: {e(str(timeline["platform"]))} | Events: {summary["events"]} | Candidate correlations: {summary["correlations"]}</p>'
-        f'<p>Evidence SHA-256: <code>{e(timeline["evidence_sha256"])}</code> | External digest compared: {str(timeline["digest_compared"]).lower()}</p>'
+        f'<p>Platform: {e(str(timeline["platform"]))} | Events: {summary["events"]} | Candidate correlations: {summary["correlations"]} | Parsed subset limited: {str(timeline["analysis_limited"]).lower()}</p>'
+        f'<p>Evidence SHA-256: <code>{e(timeline["evidence_sha256"])}</code> | External digest compared: {str(timeline["digest_compared"]).lower()} | Status validated: {str(timeline["status_validated"]).lower()}</p>'
         + '<h2>Event counts</h2>' + html_table(["Type","Count"], sorted(summary["event_types"].items()))
         + '<h2>Collection outcomes</h2>' + html_table(["Status","Count"], sorted(timeline["outcomes"].items()))
+        + '<h2>Parser coverage</h2>' + html_table(['Artifact','Status','Events'], [(name,v['status'],v['events']) for name,v in sorted(timeline['coverage'].items())])
         + '<h2>Analysis limitations</h2>' + html_table(["Artifact","Reason"], [(x.get("artifact",""),x["reason"]) for x in timeline["warnings"]])
         + f'<h2>Timeline ({len(shown)} of {summary["events"]} events)</h2><p>Complete event and correlation data are in the CSV and JSON exports.</p>'
         + html_table(["ID","UTC","Time basis","Type","Artifact","Record","SHA-256","Fields"], map(event_row,shown))
@@ -60,7 +62,8 @@ def write_report(timeline, path, evidence_path):
                "correlations":len(timeline["correlations"]),
                "event_types":dict(collections.Counter(e["type"] for e in timeline["events"])),
                "platform":timeline["platform"],"warnings":len(timeline["warnings"]),
-               "evidence_sha256":timeline["evidence_sha256"],"digest_compared":timeline["digest_compared"]}
+               "analysis_version":timeline["analysis_version"],"analysis_limited":timeline["analysis_limited"],
+               "evidence_sha256":timeline["evidence_sha256"],"digest_compared":timeline["digest_compared"],"status_validated":timeline["status_validated"]}
     with exclusive(output/"report.json") as f:
         json.dump({"summary":summary,"timeline":timeline},f,ensure_ascii=True,indent=2);f.write("\n")
     csv_table(output/"events.csv",["id","timestamp_utc","time_basis","type","artifact","record","sha256","fields_json"],map(event_row,timeline["events"]))
@@ -68,6 +71,14 @@ def write_report(timeline, path, evidence_path):
               ([c[k] for k in ("from","to","type","confidence","limitation")] for c in timeline["correlations"]))
     with exclusive(output/"report.html") as f:
         f.write(render_html(timeline,summary))
+    # The checksum file is written last. Its presence and successful check
+    # distinguish a complete report from a partially written output folder.
+    names=("correlations.csv","events.csv","report.html","report.json")
+    with exclusive(output/"SHA256SUMS") as f:
+        for name in names:
+            with (output/name).open("rb") as source:
+                checksum=hashlib.file_digest(source,"sha256").hexdigest()
+            f.write(f"{checksum}  {name}\n")
     return summary
 
 def main(argv=None):

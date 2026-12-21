@@ -1,6 +1,6 @@
 # ArtifactHog for Windows
 
-**Version:** `2.4.0-rc.1` · PowerShell 5.1 / 7.x
+**Version:** `2.4.0-rc.2` · PowerShell 5.1 / 7.x
 
 ArtifactHog acquires selected Windows endpoint artifacts into a local, case-specific evidence directory. It records individual collection outcomes and seals the output with SHA-256 hashes, then creates and verifies a ZIP for authorized offline analysis.
 
@@ -115,3 +115,6 @@ The project was previously named ODIN / DFIR-Powershell. The Windows script has 
 
 Maintained by [Worldsleaks](https://github.com/Worldsleaks).
 See [acquisition profiles and resource controls](../profiles/README.md). Process command lines now require explicit opt-in.
+
+### Timestamp hotfix
+Process CreationDate and TCP CreationTime are exported as invariant UTC ISO 8601 when native values have a reliable time interpretation. Ambiguous DST overlaps, invalid wall times and non-DateTime strings are left blank rather than guessed. Older evidence remains unchanged; the analyst uses observation time when an original timestamp is missing.

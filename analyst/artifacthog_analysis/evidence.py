@@ -5,26 +5,42 @@ import io
 import json
 import re
 import subprocess
+import stat
+import unicodedata
 import zipfile
 from pathlib import Path, PurePosixPath
 
 MAX_MANIFEST = 16 * 1024**2
 MAX_MEMBER = 32 * 1024**2
 MAX_TOTAL = 128 * 1024**2
+MAX_FILES = 100000
 HEX = re.compile(r"[0-9a-fA-F]{64}\Z")
+
+class EvidenceIntegrityError(ValueError):
+    """Verification/read integrity failed; callers must stop analysis."""
+
+class AnalysisLimitError(ValueError):
+    """A verified artifact exceeds the configured parsing budget."""
+
+def is_link(path):
+    try:
+        info=path.lstat()
+        return stat.S_ISLNK(info.st_mode) or bool(getattr(info,"st_file_attributes",0) & 0x400)
+    except FileNotFoundError:
+        return False
 
 def safe_name(name):
     if (not name or len(name.encode("utf-8")) > 4096 or "\\" in name or ":" in name or
             any(not p or p in (".", "..") or p.endswith((" ", ".")) for p in name.split("/")) or
-            any(ord(c) < 32 or ord(c) == 127 for c in name) or len(name.split("/")) > 128):
-        raise ValueError("invalid evidence name")
+            any(unicodedata.category(c) == 'Cc' for c in name) or len(name.split("/")) > 128):
+        raise EvidenceIntegrityError("invalid evidence name")
     return name
 
 def run_verifier(binary, path, expected=None):
     if expected is not None and not HEX.fullmatch(expected):
         raise ValueError("expected SHA-256 must be 64 hexadecimal digits")
     exe = Path(binary).absolute()
-    if not exe.is_file() or exe.is_symlink():
+    if not exe.is_file() or is_link(exe):
         raise ValueError("provide a trusted local ArtifactHog Verify executable")
     args = [str(exe), "--json"]
     if expected:
@@ -40,7 +56,7 @@ def run_verifier(binary, path, expected=None):
     if len(result.stdout) > 1024**2:
         raise ValueError("unexpected verifier output size")
     info = json.loads(result.stdout)
-    if info.get("verified") is not True or not HEX.fullmatch(info.get("input_sha256", "")):
+    if not isinstance(info,dict) or info.get("verified") is not True or not isinstance(info.get("input_sha256"),str) or not HEX.fullmatch(info["input_sha256"]) or info.get("platform") not in {"Windows","Linux"}:
         raise ValueError("invalid verifier result")
     if expected and (not info.get("digest_compared") or info["input_sha256"].lower() != expected.lower()):
         raise ValueError("external digest was not verified")
@@ -49,7 +65,7 @@ def run_verifier(binary, path, expected=None):
 class Evidence:
     def __init__(self, path, verifier, expected=None, *, verify_fn=run_verifier):
         self.path = Path(path).absolute()
-        if self.path.is_symlink():
+        if is_link(self.path):
             raise ValueError("symlink input refused")
         self.info = verify_fn(verifier, self.path, expected)
         if self.info.get("verified") is not True:
@@ -67,14 +83,16 @@ class Evidence:
                     raise ValueError("archive changed after verification")
                 self.handle.seek(0)
                 self.zip = zipfile.ZipFile(self.handle)
+                if len(self.zip.infolist()) > MAX_FILES*2:
+                    raise EvidenceIntegrityError("too many archive entries")
                 self.members = {}
                 for item in self.zip.infolist():
                     name = item.filename.replace("\\", "/")
                     if name.endswith("/"):
                         continue
                     safe_name(name)
-                    if name in self.members:
-                        raise ValueError("duplicate archive member")
+                    if name in self.members or ((item.external_attr >> 16) & 0o170000) not in (0,0o100000):
+                        raise EvidenceIntegrityError("duplicate or nonregular archive member")
                     self.members[name] = item
             elif not self.path.is_dir():
                 raise ValueError("evidence must be a ZIP or directory")
@@ -86,15 +104,27 @@ class Evidence:
             if reader.fieldnames != ["Path", "Bytes", "SHA256"]:
                 raise ValueError("bad manifest header")
             for row in reader:
+                if len(self.manifest)>=MAX_FILES or None in row or any(v is None for v in row.values()):
+                    raise EvidenceIntegrityError("malformed or oversized manifest")
                 name = safe_name(row["Path"])
                 if (name in self.manifest or name == "manifest.sha256.csv" or
-                        not row["Bytes"].isdigit() or not HEX.fullmatch(row["SHA256"])):
+                        not row["Bytes"].isascii() or not row["Bytes"].isdigit() or len(row["Bytes"])>20 or not HEX.fullmatch(row["SHA256"])):
                     raise ValueError("invalid manifest record")
                 self.manifest[name] = (int(row["Bytes"]), row["SHA256"].lower())
             self.meta = json.loads(self.read("acquisition.json", 4*1024**2))
             if self.meta.get("Platform", "Windows" if "PowerShellVersion" in self.meta else "") != self.info.get("platform"):
                 raise ValueError("metadata platform differs from verifier")
-            self.status = list(csv.DictReader(io.StringIO(self.read("acquisition-status.csv", 4*1024**2).decode("utf-8-sig"), newline="")))
+            status_reader=csv.DictReader(io.StringIO(self.read("acquisition-status.csv", 4*1024**2).decode("utf-8-sig"), newline=""))
+            if status_reader.fieldnames != ["Artifact","Source","Status","StartedUtc","EndedUtc","Bytes","Detail"]:
+                raise EvidenceIntegrityError("invalid acquisition status header")
+            self.status = []
+            for row in status_reader:
+                if len(self.status)>=MAX_FILES or None in row or any(v is None for v in row.values()):
+                    raise EvidenceIntegrityError("malformed or oversized acquisition status")
+                self.status.append(row)
+        except (zipfile.BadZipFile,RuntimeError,EOFError) as exc:
+            self.close()
+            raise EvidenceIntegrityError("could not read verified container") from exc
         except BaseException:
             self.close()
             raise
@@ -104,32 +134,36 @@ class Evidence:
         if self.zip is not None:
             item = self.members.get(name)
             if item is None or item.file_size > cap:
-                raise ValueError("archive member missing or oversized")
+                raise EvidenceIntegrityError("archive member missing or size changed")
             with self.zip.open(item) as f:
                 data = f.read(cap + 1)
         else:
             p = self.path
             for part in PurePosixPath(name).parts:
                 p = p / part
-                if p.is_symlink():
-                    raise ValueError("symlink evidence member refused")
+                if is_link(p):
+                    raise EvidenceIntegrityError("symlink or reparse evidence member refused")
             if not p.is_file() or p.stat().st_size > cap:
-                raise ValueError("member missing or oversized")
+                raise EvidenceIntegrityError("member missing or size changed")
             with p.open("rb") as f:
                 data = f.read(cap + 1)
         if len(data) > cap:
-            raise ValueError("member exceeds read cap")
+            raise EvidenceIntegrityError("member exceeds verified read size")
         return data
 
     def read(self, name, cap=MAX_MEMBER):
         if name not in self.manifest:
-            raise ValueError("member not sealed")
+            raise EvidenceIntegrityError("member not sealed")
         size, digest = self.manifest[name]
         if size > min(cap, MAX_TOTAL-self.total):
-            raise ValueError("analysis byte budget exceeded")
-        data = self._read(name, min(cap, MAX_TOTAL-self.total))
+            raise AnalysisLimitError("analysis byte budget exceeded")
+        try:
+            # Read at most the exact declared size plus one, not a larger analysis allowance.
+            data = self._read(name, size)
+        except (OSError,zipfile.BadZipFile,RuntimeError,EOFError) as exc:
+            raise EvidenceIntegrityError("could not reread sealed member") from exc
         if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError("member changed after verification")
+            raise EvidenceIntegrityError("member changed after verification")
         self.total += len(data)
         return data
 
@@ -149,6 +183,6 @@ def safe_output(path, evidence_path):
     p = Path(path).absolute()
     e = Path(evidence_path).resolve()
     resolved = p.resolve()
-    if (resolved == e or (e.is_dir() and e in resolved.parents) or p.exists() or p.is_symlink()):
+    if (resolved == e or (e.is_dir() and e in resolved.parents) or p.exists() or is_link(p)):
         raise ValueError("output must be new and outside the evidence")
     return p

@@ -10,10 +10,10 @@ jobs:
       run:
         working-directory: linux
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6, Node.js 24
         with:
           go-version: '1.26.x'
           cache: false
@@ -39,7 +39,7 @@ jobs:
           done
           (cd dist && sha256sum artifacthog-linux-* > SHA256SUMS)
       - name: Upload executable binaries and checksums
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
         with:
           name: artifacthog-linux-binaries
           path: linux/dist/
@@ -67,14 +67,21 @@ jobs:
             image: opensuse/leap:15.6
     name: Container smoke - ${{ matrix.name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7, Node.js 24
         with:
           name: artifacthog-linux-binaries
           path: build
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6, Node.js 24
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Build independent verifier for integration test
+        working-directory: verify
+        run: go build -trimpath -o verify-smoke .
       - name: Run constrained unprivileged acquisition
         env:
           IMAGE: ${{ matrix.image }}
-        run: bash linux/tests/smoke-container.sh "$IMAGE" build/artifacthog-linux-amd64
+        run: bash linux/tests/smoke-container.sh "$IMAGE" build/artifacthog-linux-amd64 verify/verify-smoke

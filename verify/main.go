@@ -23,10 +23,11 @@ import (
 )
 
 const (
-	version = "2.2.0-rc.2"
+	version = "2.2.0-rc.3"
 	manifest = "manifest.sha256.csv"
 	maxManifest int64 = 16 << 20
 	maxMetadata int64 = 4 << 20
+	maxStatus int64 = 16 << 20
 	maxFiles = 100000
 	maxPathBytes = 4096
 	maxPathDepth = 128
@@ -54,6 +55,8 @@ type report struct {
 	SHA256 string `json:"input_sha256,omitempty"`
 	DigestCompared bool `json:"digest_compared"`
 	Error string `json:"error,omitempty"`
+	StatusValidated bool `json:"status_validated"`
+	outcomes map[string]int64
 }
 
 // Canonicalize legacy ZIP separators only; manifest paths always use slashes.
@@ -274,8 +277,46 @@ func metadata(data []byte,r *report) error {
 	if (counts["Failed"]>0 || counts["Partial"]>0) != (r.CollectionStatus=="Partial") {
 		return errors.New("collection status disagrees with reported outcomes")
 	}
+	r.outcomes=counts
 	return nil
 }
+// Validate the semantic status envelope in v1 without interpreting Source or
+// Detail text. Legacy unversioned envelopes keep their original hash-only status check.
+func validateStatus(data []byte,want map[string]entry,r *report)error{
+    data=bytes.TrimPrefix(data,[]byte{0xef,0xbb,0xbf})
+    if !utf8.Valid(data){return errors.New("status CSV is not UTF-8")}
+    c:=csv.NewReader(bytes.NewReader(data));c.FieldsPerRecord=7
+    hdr,err:=c.Read()
+    if err!=nil||strings.Join(hdr,",")!="Artifact,Source,Status,StartedUtc,EndedUtc,Bytes,Detail" {return errors.New("invalid acquisition status header")}
+    counts:=map[string]int64{}
+    known:=map[string]bool{"Collected":true,"NoData":true,"Skipped":true,"Unavailable":true,"Partial":true,"Failed":true}
+    rows:=0
+    for {
+        row,err:=c.Read()
+        if err==io.EOF{break}
+        if err!=nil{return errors.New("malformed acquisition status CSV")}
+        rows++;if rows>maxFiles{return errors.New("too many acquisition status rows")}
+        name,err:=canonical(row[0],false);if err!=nil{return err}
+        state:=row[2];if !known[state]{return errors.New("unknown collection outcome")}
+        counts[state]++
+        for _,raw:=range row[3:5]{
+            if _,err:=time.Parse(time.RFC3339Nano,raw);err!=nil||!strings.HasSuffix(raw,"Z"){return errors.New("invalid acquisition status UTC timestamp")}
+        }
+        // Byte counts refer to the artifact at collection completion. When
+        // final sealed size differs, the envelope cannot describe that artifact reliably.
+        file,exists:=want[name]
+        if state=="Collected"&&!exists{return errors.New("collected artifact absent from manifest")}
+        if row[5]!=""{
+            if strings.IndexFunc(row[5],func(r rune)bool{return r<'0'||r>'9'})>=0{return errors.New("invalid acquisition status byte count")}
+            n,err:=strconv.ParseInt(row[5],10,64)
+            if err!=nil||n<0||(!exists&&n!=0)||(exists&&n!=file.size){return errors.New("status artifact byte count disagrees with manifest")}
+        }else if state=="Collected"{return errors.New("collected artifact missing byte count")}
+    }
+    for state:=range known{if counts[state]!=r.outcomes[state]{return errors.New("acquisition status counts disagree with metadata")}}
+    r.StatusValidated=true
+    return nil
+}
+
 func verify(s source,r *report,expected string) error {
 	data,err := readLimited(s,manifest,maxManifest); if err != nil { return err }
 	if r.InputType == "directory" {
@@ -295,11 +336,18 @@ func verify(s source,r *report,expected string) error {
 		if err != nil || closeErr != nil || hash != row.hash { return fmt.Errorf("hash/read mismatch: %q",name) }
 	}
 	// Parse exactly the bytes covered by the manifest (check again because
-	// directories may be mutable). Status CSV content is hashed, not interpreted.
+	// directories may be mutable). V1 status is also checked against metadata.
 	meta,err := readLimited(s,"acquisition.json",maxMetadata); if err != nil { return err }
 	h:=sha256.Sum256(meta)
 	if hex.EncodeToString(h[:]) != want["acquisition.json"].hash { return errors.New("metadata changed during verification") }
-	return metadata(meta,r)
+	if err:=metadata(meta,r);err!=nil{return err}
+    if r.Schema=="1.0.0" {
+        status,err:=readLimited(s,"acquisition-status.csv",maxStatus);if err!=nil{return err}
+        sum:=sha256.Sum256(status)
+        if hex.EncodeToString(sum[:])!=want["acquisition-status.csv"].hash{return errors.New("status changed during verification")}
+        if err=validateStatus(status,want,r);err!=nil{return err}
+    }
+    return nil
 }
 func collectDirectory(root *os.Root, pathName string) (source,error) {
 	s:=source{files:map[string]int64{},open:func(name string)(io.ReadCloser,error) {

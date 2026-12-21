@@ -1,6 +1,6 @@
 # ArtifactHog Verify
 
-Version **2.2.0-rc.2** — independent, offline, read-only integrity verification of ArtifactHog Windows/Linux evidence on an analyst workstation. Requires no collector and performs no extraction, network access or live-system acquisition.
+Version **2.2.0-rc.3** — independent, offline, read-only integrity verification of ArtifactHog Windows/Linux evidence on an analyst workstation. Requires no collector and performs no extraction, network access or live-system acquisition.
 
 ## Usage
 
@@ -24,6 +24,9 @@ Checks include:
 - collection status separate from integrity result; partial acquisitions may be internally consistent;
 - bounded control-file reads and streaming data hashing; ZIPs are never extracted.
 
-Limits: 16 MiB manifest, 4 MiB acquisition metadata, 100,000 manifest files, 4,096 UTF-8 bytes and 128 components per evidence path, 64 metadata nesting levels, 64 GiB evidence and ZIP. Duplicate JSON object members and missing/null outcome counts are rejected. Empty directories are not hashed. The tool rejects unsupported versions. Metadata envelope checks are not complete JSON Schema validation; status CSV contents and individual platform artifacts are not semantically interpreted. File counts and byte limits do not constitute a hard RAM/CPU budget for hostile ZIP data. Use an isolated analyst workstation and a stable, read-only copy; do not verify a live mutable acquisition directory or assume resistance to concurrent malicious filesystem changes. Non-regular inputs are not supported. Legacy ODIN packages with a different layout are not supported. This does not establish forensic authenticity, custody, source completeness or the safety of opening artifact content.
+Limits: 16 MiB manifest and status CSV, 4 MiB acquisition metadata, 100,000 manifest files, 4,096 UTF-8 bytes and 128 components per evidence path, 64 metadata nesting levels, 64 GiB evidence and ZIP. Duplicate JSON object members and missing/null outcome counts are rejected. Empty directories are not hashed. The tool rejects unsupported versions. Metadata envelope checks are not complete JSON Schema validation; v1 status CSV semantics are checked (legacy status stays hash-only); individual platform artifacts are not semantically interpreted. File counts and byte limits do not constitute a hard RAM/CPU budget for hostile ZIP data. Use an isolated analyst workstation and a stable, read-only copy; do not verify a live mutable acquisition directory or assume resistance to concurrent malicious filesystem changes. Non-regular inputs are not supported. Legacy ODIN packages with a different layout are not supported. This does not establish forensic authenticity, custody, source completeness or the safety of opening artifact content.
 
 Exit codes: 0 verified (or help/version), 1 verification or input failure, 2 invalid command line. JSON gives an explicit verified boolean, error if present, schema, collection status, manifest file/byte counts and digest comparison status. The verifier never modifies evidence.
+
+### V1 status-envelope validation
+For versioned v1 acquisitions, the verifier now checks the status CSV header, recognized collector outcomes, UTC timestamps, sealed sizes and agreement of per-status counts with acquisition metadata. Its JSON field `status_validated` is true on successful v1 validation; legacy unversioned evidence preserves hash-only status validation. Inconsistent sealed evidence is rejected, not modified. A pass cannot prove the truth or completeness of the recorded outcomes.

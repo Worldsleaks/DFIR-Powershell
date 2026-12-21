@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.4.0-rc.1).
+    ArtifactHog - Windows DFIR triage collector (2.4.0-rc.2).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -64,6 +64,19 @@ function Get-ArtifactHogStopReason {
 
 function Get-ArtifactHogUtc {
     [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
+}
+
+function ConvertTo-ArtifactHogUtcTimestamp {
+    param([object]$Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [DateTimeOffset]) { return $Value.UtcDateTime.ToString('o', [Globalization.CultureInfo]::InvariantCulture) }
+    if ($Value -isnot [DateTime]) { return $null }
+    if ($Value.Kind -eq [DateTimeKind]::Utc) { return $Value.ToString('o', [Globalization.CultureInfo]::InvariantCulture) }
+    # For SDK-returned local or unspecified DateTime, never guess through a DST overlap/gap.
+    $wall = [DateTime]::SpecifyKind($Value, [DateTimeKind]::Unspecified)
+    $zone = [TimeZoneInfo]::Local
+    if ($zone.IsAmbiguousTime($wall) -or $zone.IsInvalidTime($wall)) { return $null }
+    return [TimeZoneInfo]::ConvertTimeToUtc($wall, $zone).ToString('o', [Globalization.CultureInfo]::InvariantCulture)
 }
 
 function Write-ArtifactHogLog {
@@ -337,13 +350,13 @@ function Invoke-ArtifactHogCollection {
     # Start with volatile system/network state. Each collector is isolated.
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Processes.csv' -Source 'Win32_Process' -RequiresCommand Get-CimInstance -Action {
         param($dest)
-        $fields=@('Name','ProcessId','ParentProcessId','CreationDate','ExecutablePath')
+        $fields=@('Name','ProcessId','ParentProcessId',@{Name='CreationDate';Expression={ConvertTo-ArtifactHogUtcTimestamp $_.CreationDate}},'ExecutablePath')
         if ($CommandLines) { $fields += 'CommandLine' }
         Save-ArtifactHogCsv $dest { Get-CimInstance Win32_Process | Select-Object -Property $fields }
     }))
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Active Connections.csv' -Source 'Get-NetTCPConnection' -RequiresCommand Get-NetTCPConnection -Action {
         param($dest)
-        Save-ArtifactHogCsv $dest { Get-NetTCPConnection | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess, CreationTime }
+        Save-ArtifactHogCsv $dest { Get-NetTCPConnection | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess, @{Name='CreationTime';Expression={ConvertTo-ArtifactHogUtcTimestamp $_.CreationTime}} }
     }))
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\DNS Cache.csv' -Source 'Get-DnsClientCache' -RequiresCommand Get-DnsClientCache -Action {
         param($dest)
@@ -505,7 +518,7 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.4.0-rc.1'
+        Version = '2.4.0-rc.2'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier

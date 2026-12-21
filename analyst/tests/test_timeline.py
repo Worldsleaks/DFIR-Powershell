@@ -7,13 +7,14 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from artifacthog_analysis.evidence import Evidence, safe_output
-from artifacthog_analysis.timeline import build_timeline, timestamp
+from artifacthog_analysis.evidence import Evidence, EvidenceIntegrityError, safe_output
+from unittest.mock import patch
+from artifacthog_analysis.timeline import build_timeline, timestamp, proc_endpoint
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def fixture(root, platform="Windows"):
+def fixture(root, platform="Windows", extra=None, architecture=None):
     root.mkdir()
     meta={"EvidenceSchemaVersion":"1.0.0","Platform":platform,"Version":"2.4.0-rc.1","CaseId":"SYNTHETIC",
           "ComputerName":"test","Elevated":False,"StartedUtc":"2026-01-01T10:00:00Z",
@@ -26,6 +27,11 @@ def fixture(root, platform="Windows"):
     else:
         records.update({"system/processes.jsonl":b'{"pid":10,"ppid":"0","name":"parent"}\n{"pid":11,"ppid":"10","name":"child"}\n',
                         "logs/journal.txt":b"2026-01-01T10:00:00+0000 synthetic SECRET_DO_NOT_EXPORT\nDec 31 00:01:00 no year\n"})
+    if extra:records.update(extra)
+    if architecture:meta["Architecture"]=architecture
+    count=len(records)-2
+    meta["Outcomes"]=[{"Name":"Collected","Count":count}] if platform=="Windows" else {"Collected":count}
+    records["acquisition.json"]=json.dumps(meta).encode()
     status=io.StringIO();w=csv.writer(status);w.writerow(["Artifact","Source","Status","StartedUtc","EndedUtc","Bytes","Detail"])
     for name in list(records)[2:]:
         w.writerow([name,"fixture","Collected",meta["StartedUtc"],meta["CollectionEndedUtc"],len(records[name]),""])
@@ -87,6 +93,7 @@ class TimelineTests(unittest.TestCase):
         root=self.base/"case";records=fixture(root)
         expected=digest(records["manifest.sha256.csv"])
         with Evidence(root,os.environ["ARTIFACTHOG_VERIFY"],expected) as e:
+            self.assertTrue(e.info["status_validated"])
             self.assertEqual(len(build_timeline(e)["events"]),3)
         archive=self.base/"case.zip"
         with zipfile.ZipFile(archive,"w") as z:
@@ -95,3 +102,48 @@ class TimelineTests(unittest.TestCase):
             self.assertEqual(len(build_timeline(e)["events"]),3)
         (root/"System Information/Processes.csv").write_bytes(b"changed")
         with self.assertRaises(ValueError):Evidence(root,os.environ["ARTIFACTHOG_VERIFY"])
+
+    def test_timeline_fails_closed_after_tamper(self):
+        root=self.base/"case";fixture(root)
+        with Evidence(root,"unused",verify_fn=fake_verify) as e:
+            p=root/"System Information/Processes.csv"
+            # Same-length corruption must not become an omitted-record warning.
+            data=p.read_bytes()
+            p.write_bytes(data.replace(b"parent",b"alterX",1))
+            with self.assertRaises(EvidenceIntegrityError):build_timeline(e)
+    def test_procfs_endianness_and_observation(self):
+        self.assertEqual(proc_endpoint("0100007F:01BB",8,"little"),("127.0.0.1",443))
+        self.assertEqual(proc_endpoint("7F000001:01BB",8,"big"),("127.0.0.1",443))
+        self.assertEqual(proc_endpoint("00000000000000000000000001000000:0035",32,"little"),("::1",53))
+        self.assertEqual(proc_endpoint("00000000000000000000000000000001:0035",32,"big"),("::1",53))
+        rows=b"sl local_address rem_address st\n0: 0100007F:01BB 010200C0:0050 01\ninvalid row\n"
+        extra={"network/proc-tcp.txt":rows}
+        root=self.base/"case";fixture(root,"Linux",extra,architecture="amd64")
+        with Evidence(root,"unused",verify_fn=fake_verify) as e:
+            result=build_timeline(e)
+        socket=next(x for x in result["events"] if x["type"]=="network_connection")
+        self.assertEqual(socket["fields"]["local_address"],"127.0.0.1")
+        self.assertEqual(socket["source"]["record"],2)
+        self.assertEqual(socket["time_basis"],"collector_end_observation")
+        self.assertIsNone(socket["fields"]["pid"])
+        self.assertTrue(result["analysis_limited"])
+        self.assertEqual(result["coverage"]["network/proc-tcp.txt"]["events"],1)
+        self.assertFalse(any(c["from"]==socket["id"] for c in result["correlations"]))
+    def test_process_parser_continues_after_bad_line(self):
+        root=self.base/"case";fixture(root,"Linux",{"system/processes.jsonl":b'{"pid":10}\ninvalid\n{"pid":11}\n'})
+        with Evidence(root,"unused",verify_fn=fake_verify) as e:
+            result=build_timeline(e)
+        self.assertEqual(sum(x["type"]=="process" for x in result["events"]),2)
+        self.assertTrue(result["analysis_limited"])
+    def test_event_budget_disclosed(self):
+        root=self.base/"case";fixture(root)
+        with Evidence(root,"unused",verify_fn=fake_verify) as e, patch("artifacthog_analysis.timeline.MAX_EVENTS",1):
+            result=build_timeline(e)
+        self.assertEqual(len(result["events"]),1)
+        self.assertTrue(result["analysis_limited"])
+    def test_temporal_pid_conflict_not_correlated(self):
+        root=self.base/"case";fixture(root,extra={
+            "System Information/Processes.csv":b"Name,ProcessId,ParentProcessId,CreationDate\nparent,10,0,2026-01-01T10:02:00Z\nchild,11,10,2026-01-01T10:00:00Z\n"})
+        with Evidence(root,"unused",verify_fn=fake_verify) as e:
+            result=build_timeline(e)
+        self.assertFalse(any(c["type"]=="observed_parent_pid" for c in result["correlations"]))

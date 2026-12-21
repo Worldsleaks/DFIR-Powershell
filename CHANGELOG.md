@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0-rc.2 (source candidate)
+
+- Fail closed on evidence reread/hash failures; validate v1 status rows against metadata counts and sealed sizes in Verify 2.2.0-rc.3.
+- Export Windows process creation/connection timestamps with invariant UTC (Windows 2.4.0-rc.2); reject ambiguous DST wall times.
+- Normalize Linux TCP/UDP IPv4/IPv6 snapshots using capture architecture; avoid unsupported ownership inference and time-inconsistent PID links.
+- Add parser coverage, partial limitations, resilient process JSONL parsing, report SHA-256 inventory and restrictive timeline permissions.
+- Bind MCP case content to its first verified digest for each session, add bounded pagination, and preserve redaction.
+- Pin reviewed Node.js 24 GitHub Actions; add Dependabot update tracking and ensure product changes trigger candidate assembly.
+
 ## 3.0.0-rc.1 (source candidate)
 
 - Local stdio MCP read-only tools for verified cases, acquisition summaries, bounded timelines and original evidence references.

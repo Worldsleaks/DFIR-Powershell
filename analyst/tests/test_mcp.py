@@ -1,6 +1,7 @@
 import asyncio
 from importlib.metadata import version, PackageNotFoundError
 import sys
+import shutil
 import json
 import os
 import tempfile
@@ -29,6 +30,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(self.catalog.get_acquisition_summary(self.cid)["outcomes"],{"Collected":2})
         result=self.catalog.search_timeline(self.cid,limit=1)
         self.assertTrue(result["truncated"])
+        self.assertEqual(result["next_offset"],1)
+        second=self.catalog.search_timeline(self.cid,limit=1,offset=1)
+        self.assertNotEqual(second["events"][0]["id"],result["events"][0]["id"])
         all_events=self.catalog.search_timeline(self.cid)["events"]
         network=next(x for x in all_events if x["type"]=="network_connection")
         self.assertNotIn("192.0.2.2",json.dumps(all_events))
@@ -71,3 +75,11 @@ class CatalogTests(unittest.TestCase):
                 self.assertFalse(result.is_error)
                 self.assertNotIn("sensitive-case-name",str(result))
         asyncio.run(run())
+
+    def test_replacement_refused(self):
+        self.catalog.verify_case(self.cid)
+        root=self.root/"sensitive-case-name"
+        moved=self.root/"previous-copy"
+        root.rename(moved)
+        fixture(root,extra={"new.txt":b"new synthetic acquisition"})
+        with self.assertRaises(ValueError):self.catalog.verify_case(self.cid)

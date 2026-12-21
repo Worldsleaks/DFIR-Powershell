@@ -17,3 +17,10 @@ DFIR-*.zip.partial
 # Independent verifier build outputs
 /verify/dist/
 /verify/artifacthog-verify*
+
+# Analyst builds and local execution
+__pycache__/
+*.pyc
+/analyst/verify-test.exe
+/analyst-dist/
+/analyst/.venv/

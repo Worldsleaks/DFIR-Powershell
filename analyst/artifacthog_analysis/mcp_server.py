@@ -7,21 +7,22 @@ import json
 import re
 import threading
 from pathlib import Path
-from .evidence import Evidence, HEX
+from .evidence import Evidence, HEX, is_link
 from .timeline import build_timeline, timestamp
+from . import __version__
 
 ID = re.compile(r"[0-9a-f]{24}\Z")
 EVENT_ID = re.compile(r"e[0-9]{6}\Z")
 TYPES = {"process","network_connection","log_event","audit_event","software_install_event"}
-KNOWN_OUTCOMES = {"Collected","Partial","Skipped","Failed","NotApplicable","Unavailable","Error","NotPresent"}
+KNOWN_OUTCOMES = {"Collected","Partial","Skipped","Failed","NoData","NotApplicable","Unavailable","Error","NotPresent"}
 FIXED_ARTIFACTS = {"System Information/Processes.csv","System Information/Active Connections.csv",
-                   "System Information/Recently Installed Software.csv","system/processes.jsonl","logs/journal.txt"}
+                   "System Information/Recently Installed Software.csv","system/processes.jsonl","logs/journal.txt","network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"}
 MAX_CASES = 100
 
 class CaseCatalog:
     def __init__(self, root, verifier, expected=None, *, evidence_factory=Evidence):
         path=Path(root).absolute()
-        if path.is_symlink() or not path.is_dir():
+        if is_link(path) or not path.is_dir():
             raise ValueError("case root must be a real directory")
         self.root=path.resolve()
         self.verifier=Path(verifier).absolute()
@@ -29,11 +30,12 @@ class CaseCatalog:
         self.factory=evidence_factory
         self.lock=threading.Lock()
         self.cases={}
+        self.session_digests={}
         entries=list(itertools.islice(self.root.iterdir(),1001))
         if len(entries)>1000:
             raise ValueError("case root contains too many entries; use a dedicated directory")
         for entry in sorted(entries):
-            if entry.is_symlink() or entry.resolve().parent!=self.root:
+            if is_link(entry) or entry.resolve().parent!=self.root:
                 continue
             if (entry.is_dir() and (entry/"manifest.sha256.csv").is_file()) or (entry.is_file() and entry.suffix.lower()==".zip"):
                 key=hashlib.sha256(entry.name.encode("utf-8")).hexdigest()[:24]
@@ -48,15 +50,19 @@ class CaseCatalog:
                          "external_digest_configured":key in self.expected} for key,path in self.cases.items()]}
 
     def _query(self, case_id, func):
-        if not ID.fullmatch(case_id) or case_id not in self.cases:
+        if not isinstance(case_id,str) or not ID.fullmatch(case_id) or case_id not in self.cases:
             raise ValueError("unknown case ID")
         p=self.cases[case_id]
-        if p.is_symlink() or p.resolve().parent!=self.root:
+        if is_link(p) or p.resolve().parent!=self.root:
             raise ValueError("case location changed")
         if not self.lock.acquire(blocking=False):
             raise ValueError("another case analysis is running; retry later")
         try:
             with self.factory(p,self.verifier,self.expected.get(case_id)) as evidence:
+                actual=evidence.info["input_sha256"].lower()
+                previous=self.session_digests.setdefault(case_id,actual)
+                if previous!=actual:
+                    raise ValueError("case changed since first verification; restart catalog after approved replacement")
                 return func(evidence)
         except (ValueError,OSError) as exc:
             # Do not leak local filesystem names or arbitrary evidence text into MCP errors.
@@ -67,7 +73,7 @@ class CaseCatalog:
     def verify_case(self,case_id):
         return self._query(case_id,lambda e: {"verified":True,"platform":e.info["platform"],
             "evidence_sha256":e.info["input_sha256"],"manifest_sha256":e.manifest_digest,
-            "external_digest_compared":bool(e.info.get("digest_compared")),
+            "external_digest_compared":bool(e.info.get("digest_compared")),"status_validated":e.info.get("status_validated") is True,
             "limitation":"Internal consistency is not proof of authenticity."})
 
     def get_acquisition_summary(self,case_id):
@@ -77,7 +83,8 @@ class CaseCatalog:
                 state=row.get("Status")
                 counts[state if state in KNOWN_OUTCOMES else "Other"]+=1
             return {"platform":e.info["platform"],"sealed_members":len(e.manifest),"outcomes":dict(counts),
-                "external_digest_compared":bool(e.info.get("digest_compared")),
+                "collection_status":e.meta.get("Status"),"evidence_sha256":e.info["input_sha256"],
+                "external_digest_compared":bool(e.info.get("digest_compared")),"status_validated":e.info.get("status_validated") is True,
                 "limitation":"Collection outcomes are not evidence of absence of compromise."}
         return self._query(case_id,summary)
 
@@ -91,8 +98,8 @@ class CaseCatalog:
                           "sha256":src["sha256"],"record":src["record"]},
                 "fields":{k:v for k,v in ev["fields"].items() if k in {"pid","ppid","event_id","record_id","local_port","remote_port"} and isinstance(v,int)}}
 
-    def search_timeline(self,case_id,start_utc=None,end_utc=None,event_type=None,limit=50):
-        if type(limit) is not int or not 1<=limit<=100 or (event_type is not None and event_type not in TYPES):
+    def search_timeline(self,case_id,start_utc=None,end_utc=None,event_type=None,limit=50,offset=0):
+        if type(limit) is not int or not 1<=limit<=100 or type(offset) is not int or not 0<=offset<=20000 or (event_type is not None and event_type not in TYPES):
             raise ValueError("invalid event type or limit (1–100)")
         start=timestamp(start_utc) if start_utc is not None else None
         end=timestamp(end_utc) if end_utc is not None else None
@@ -101,13 +108,15 @@ class CaseCatalog:
         def search(e):
             t=build_timeline(e)
             matches=[x for x in t["events"] if (not start or x["timestamp"]>=start) and (not end or x["timestamp"]<=end) and (not event_type or x["type"]==event_type)]
-            return {"events":[self._event(x) for x in matches[:limit]],"matched":len(matches),
-                    "truncated":len(matches)>limit,"analysis_warning_count":len(t["warnings"]),
+            return {"events":[self._event(x) for x in matches[offset:offset+limit]],"matched":len(matches),
+                    "offset":offset,"next_offset":offset+limit if len(matches)>offset+limit else None,
+                    "truncated":len(matches)>offset+limit,"analysis_warning_count":len(t["warnings"]),
+                    "analysis_limited":t["analysis_limited"],"analysis_version":__version__,
                     "evidence_sha256":t["evidence_sha256"],"limitation":"Bounded parsed subset; snapshot observations are not source event times."}
         return self._query(case_id,search)
 
     def get_evidence_reference(self,case_id,event_id):
-        if not EVENT_ID.fullmatch(event_id):
+        if not isinstance(event_id,str) or not EVENT_ID.fullmatch(event_id):
             raise ValueError("invalid event ID")
         def lookup(e):
             timeline=build_timeline(e)
@@ -115,7 +124,7 @@ class CaseCatalog:
                 if ev["id"]==event_id:
                     links=[{k:c[k] for k in ("from","to","type","confidence")} for c in timeline["correlations"] if event_id in (c["from"],c["to"])]
                     return {"event":self._event(ev),"candidate_correlations":links[:100],"correlations_truncated":len(links)>100,
-                            "evidence_sha256":timeline["evidence_sha256"],"limitation":"PID associations are tentative; use local report for original artifact paths."}
+                            "analysis_version":__version__,"analysis_limited":timeline["analysis_limited"],"evidence_sha256":timeline["evidence_sha256"],"limitation":"PID associations are tentative; use local report for original artifact paths."}
             return {"found":False}
         return self._query(case_id,lookup)
 
@@ -137,9 +146,9 @@ def build_server(catalog):
         """Show collection outcome counts without raw metadata."""
         return catalog.get_acquisition_summary(case_id)
     @server.tool(annotations=annotation)
-    def search_timeline(case_id: str,start_utc: str|None=None,end_utc: str|None=None,event_type: str|None=None,limit: int=50) -> dict:
+    def search_timeline(case_id: str,start_utc: str|None=None,end_utc: str|None=None,event_type: str|None=None,limit: int=50,offset: int=0) -> dict:
         """Find up to 100 normalized, redacted events; explicit timezone required."""
-        return catalog.search_timeline(case_id,start_utc,end_utc,event_type,limit)
+        return catalog.search_timeline(case_id,start_utc,end_utc,event_type,limit,offset)
     @server.tool(annotations=annotation)
     def get_evidence_reference(case_id: str,event_id: str) -> dict:
         """Return verified source hash, record number and tentative PID links."""
@@ -163,7 +172,7 @@ def main(argv=None):
             expected=json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(expected,dict) or any(not isinstance(k,str) or not isinstance(v,str) for k,v in expected.items()):
                 raise ValueError("digest configuration must be a string map")
-        if not Path(a.verifier).is_file() or Path(a.verifier).is_symlink():
+        if not Path(a.verifier).is_file() or is_link(Path(a.verifier)):
             raise ValueError("trusted local verifier executable required")
         build_server(CaseCatalog(a.case_root,a.verifier,expected)).run(transport="stdio")
     except (ValueError,OSError,ImportError) as exc:
