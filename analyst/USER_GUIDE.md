@@ -1,6 +1,6 @@
 # ArtifactHog — Operator and analyst user guide
 
-**Suite 3.11.0-rc.2 (release candidate)**
+**Suite 3.16.0-rc.1 (release candidate)**
 
 This guide walks through a single authorized incident-response case from
 acquisition to reporting. ArtifactHog is a live-triage collector and bounded
@@ -288,7 +288,18 @@ window with pagination, then retrieve evidence references for relevant IDs.
 Ask the model to distinguish source timestamps from observations and to cite
 artifact hashes; do not ask it to assess a host as clean solely from zero hits.
 
-## 8. Troubleshooting and production readiness
+## 8. Multi-host case workflow (3.16 source candidate)
+
+Use the [dedicated English case management guide](CASE_GUIDE.md) to create a
+local SQLite investigation, import independently verified Windows/Linux
+acquisitions, search events, register local IP and file-hash IOCs, correlate
+observations across operator-confirmed host labels, review eleven built-in
+persistence/anomaly candidate rules and generate executive/technical reports.
+No network or cloud service is required. Protect the derived database and
+outputs separately from original evidence; they are sensitive, not encrypted
+or cryptographically immutable. The existing MCP server remains read-only.
+
+## 9. Troubleshooting and production readiness
 
 | Symptom | Recommended action |
 |---|---|

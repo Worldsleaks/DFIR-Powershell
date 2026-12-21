@@ -17,13 +17,36 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-The current source suite candidate is **3.11.0-rc.2** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+The current source suite candidate is **3.16.0-rc.1** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
 
 ## User documentation
 
 Start with the [English operator and analyst user guide](analyst/USER_GUIDE.md):
 acquisition profiles, independent verification, reporting, advanced offline
 analysis, SOC integrations, MCP, troubleshooting and enterprise lab validation.
+See also the [multi-host case management and reporting guide](analyst/CASE_GUIDE.md).
+
+## 3.16.0-rc.1 — local case investigations
+
+| Milestone | Implemented capability |
+|---|---|
+| 3.10 | Local SQLite case database: atomic verified imports, duplicate manifest rejection, event search, local indicator registry and analyst review history |
+| 3.12 | Candidate exact shared-IP links across distinct operator-confirmed host labels in bounded UTC windows; explicit roles/time bases; matching registered persistence file hashes |
+| 3.13 | Eleven versioned local persistence/anomaly candidate rules for Windows and Linux; source references and coverage |
+| 3.16 | Complementary executive and technical offline HTML, structured JSON and CSV reports, analyst dispositions, recommended next steps and final SHA-256 inventory |
+
+```bash
+python -m artifacthog_analysis.casework init --db /analysis/IR-001.sqlite --case-id IR-001
+python -m artifacthog_analysis.casework add --db /analysis/IR-001.sqlite --host-id endpoint-a --evidence /evidence/case.zip --verifier /trusted/verify --sha256 EXPECTED_SHA256
+python -m artifacthog_analysis.casework report --db /analysis/IR-001.sqlite --output /analysis/IR-001-report
+```
+
+Run from the analyst distribution. The database is a sensitive local derived
+index, not original evidence; host labels are analyst assigned, not
+authenticated identities. Candidate findings and shared indicators require
+review, not automatic incident attribution. See [case workflow and
+limitations](analyst/CASE_GUIDE.md). Milestones 3.14 (GUI) and 3.15 (Microsoft
+connectors) are not included; collector and verifier versions remain unchanged.
 
 ## 3.11.0-rc.2 — forensic reliability hotfix
 
@@ -42,8 +65,6 @@ analysis, SOC integrations, MCP, troubleshooting and enterprise lab validation.
 | 3.11 | Google SecOps regional Chronicle v1 UDM IP pivots; VirusTotal/Google Threat Intelligence API v3 reputation and optional Mandiant-curated context |
 
 The analyst first creates a **local indicator plan**, then an operator can approve up to ten indicators for selected authenticated, bounded lookups. A separate opt-in CLI does not upload evidence or execute remote changes. GTI/VT lookups may populate shared provider datasets: only non-sensitive, approved indicators are eligible, with a specific acknowledgement. The [integration guide](analyst/README.md#authenticated-integrations-38-and-311) covers setup, commands, privacy and limitations. No live tenant validation has been performed; CI uses mocked API responses.
-
-The 3.10 SQLite case-management milestone is intentionally deferred.
 
 ## 3.7.0-rc.1 — advanced offline DFIR
 
@@ -124,7 +145,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.11.0-rc.2) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.16.0-rc.1) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst
@@ -133,7 +154,8 @@ python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/art
 ```
 
 - **Timeline:** UTC normalization, original or observed timestamp basis, artifact SHA-256 and source record; candidate PID parent/connection links with temporal conflict rejection, and explicit parser coverage.
-- **Reports:** offline HTML, full JSON, event CSV and correlation CSV with final SHA-256 inventory; new output directory only.
+- **Reports:** offline individual-acquisition HTML/JSON/CSV and case-level executive/technical reports with final SHA-256 inventory; new output directories only.
+- **Case management and detection:** transactional local SQLite index, bounded multi-host IP and registered file-hash leads, eleven persistence/anomaly rules, and analyst dispositions.
 - **Threat intelligence and SIEM:** local indicator planning, authenticated MISP, Google SecOps UDM and GTI/VT lookup CLI; expanded Sigma with ATT&CK tags.
 - **MCP:** optional official Python SDK; local stdio, explicit consent to model access, fixed authorized case root and verifier, redacted read-only tools with pagination and case-digest binding per session. See the [MCP configuration guide](analyst/README.md#mcp-server-300-candidate). A client may send results to a remote model; obtain approval and use protected offline copies.
 

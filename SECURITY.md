@@ -23,3 +23,20 @@ Include affected version/commit, operating system, a minimal synthetic reproduct
 - MISP and Google SecOps may use private IPs only with the additional flag and a trusted, authorized organizational tenant. Use least-privilege read-only API keys / IAM grants. Secrets are read from environment variables, never included in output. Secure the calling environment, output folder and indicator selection file.
 - HTTPS certificate verification is mandatory; redirects, automatic pagination/remote URL following, implicit proxy inheritance and retries are disabled. Trust the manually configured MISP base URL. Configure secure network access and system trust roots outside the application. External results are untrusted; do not execute or interpret them as commands.
 - CI tests mocked responses, not production tenants. This release candidate is not an assurance of provider entitlement, regulatory compliance, or completeness.
+
+## Local case database and reports
+
+- SQLite cases contain derived forensic identifiers and analyst notes, plus
+  source locations for output-path protection. Use a trusted local database
+  created by ArtifactHog; do not import arbitrary untrusted SQLite databases.
+  Restrict filesystem access and configure volume encryption, ACLs and
+  backups independently. SQLite and reports are not encrypted by the tool.
+- Source evidence is verified at import and never modified. The case index
+  and review history are not cryptographically immutable; reverify source
+  copies and independently record custody. Host labels are operator-assigned.
+- Built-in detections and cross-host shared indicators are candidates only,
+  not attribution or confirmed incidents. Review collection gaps, time
+  bases, operator labels and legitimate shared infrastructure.
+- Case CLI operations are local; no new MCP write tools, automated network
+  transfers, containment or remediation. Executive reports minimize details
+  but are not anonymized. Review all outputs before sharing.

@@ -1,8 +1,11 @@
-# ArtifactHog Analyst — 3.11.0-rc.2
+# ArtifactHog Analyst — 3.16.0-rc.1
 
 Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
 
-Start with the [English user guide](USER_GUIDE.md) for a complete operator workflow.
+Start with the [English user guide](USER_GUIDE.md) for a complete operator workflow,
+and the [multi-host case management guide](CASE_GUIDE.md) for SQLite ingestion,
+cross-host correlation, built-in persistence/anomaly candidate rules, analyst
+review history and executive/technical reporting (3.10, 3.12, 3.13, 3.16).
 In rc.2, analysis commands return exit status 2 when the verified collection is
 partial or the parser reports limits; check the resulting file, warnings and
 `collection_limited` separately from `analysis_limited`. Skipped and unavailable
