@@ -12,6 +12,7 @@ from .artifact_catalog import load_inventory, review_copy
 from .enterprise import build_bundle
 from .chronoforge_bridge import handoff
 from .ai_review import prepare
+from .adaptive_ir import plan as adaptive_plan, SCENARIOS
 from .native_windows import inspect as inspect_native, KINDS
 
 try:
@@ -315,6 +316,7 @@ class Desktop:
         self.button(workflows,"ChronoForge export…",lambda:self.derived_workflow("ChronoForge",handoff),requires_case=False).pack(side="left",padx=(0,8))
         self.button(workflows,"Prepare AI review…",lambda:self.derived_workflow("AI review",prepare),requires_case=False).pack(side="left",padx=(0,8))
         self.button(workflows,"Windows artifact…",self.native_workflow,requires_case=False).pack(side="left")
+        self.button(page,"Adaptive IR plan…",self.adaptive_workflow,requires_case=False).pack(anchor="w",pady=8)
         ttk.Label(page,text="Open the HTML files manually from the output directory. Review data-handling rules before sharing; verify SHA256SUMS.",wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=10)
 
     def artifacts_tab(self,page):
@@ -575,6 +577,22 @@ class Desktop:
         def done(result):
             self.report_path=path;self.report_label.set(path+"\nEvents: "+str(result["events"]))
         self.run("Checking hashes and creating local derivative…",lambda:operation(source,dialog.result["digest"],path),done)
+
+    def adaptive_workflow(self):
+        source=filedialog.askdirectory(parent=self.root,title="Select a single AI-ready acquisition folder",mustexist=True)
+        if not source:return
+        dialog=Dialog(self.root,"Adaptive IR — review only",[
+            ("digest","Recorded SHA256SUMS digest","","text"),
+            ("scenario","Investigation scenario","general",tuple(SCENARIOS)),
+            ("families","Custom families (comma-separated)","","text")],
+            notice="The planner checks independently recorded hashes and proposes evidence follow-up only. It never collects, executes commands or uploads data.")
+        if not dialog.result or not dialog.result["digest"]:return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW directory for the plan",initialfile="adaptive-ir-plan")
+        if not path:return
+        data=dialog.result
+        def done(result):
+            self.report_path=path;self.report_label.set(path+"\nReview actions: "+str(len(result["actions"]))+" • No execution authorized")
+        self.run("Checking evidence quality and preparing an offline plan…",lambda:adaptive_plan(source,data["digest"],path,data["scenario"],data["families"].split(",") if data["families"] else ()),done)
 
     def native_workflow(self):
         dialog=Dialog(self.root,"Extracted Windows artifact",[

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "2.9.0-rc.1"
+const version = "2.10.0-rc.1"
 const mib int64 = 1024 * 1024
 
 type config struct {
@@ -38,7 +38,7 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	f.StringVar(&c.Output, "out", ".", "approved evidence destination")
 	f.StringVar(&c.CaseID, "case-id", "", "case identifier (metadata only)")
 	f.StringVar(&c.Profile,"profile","standard","quick, standard, or deep (sensitive options remain explicit)")
-	f.StringVar(&c.IncidentProfile,"incident-profile","general","general, cryptomining, ssh-intrusion, web-compromise, ransomware, custom")
+	f.StringVar(&c.IncidentProfile,"incident-profile","general","general, cryptomining, ssh-intrusion, web-compromise, ransomware, container-incident, lateral-movement, data-exfiltration, insider-threat, custom")
     groups:=f.String("artifact-groups","","comma-separated allowlisted groups for custom profile: filesystem,sessions,web,applications")
     f.BoolVar(&c.IncludeAppLogs,"include-app-logs",false,"opt in to bounded allowlisted database/application logs; may contain sensitive queries")
     f.BoolVar(&c.IncludeWebLogs,"include-web-logs",false,"opt in to bounded known web access/error logs; may contain sensitive URLs")
@@ -64,7 +64,7 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
     var err error
     c.ArtifactGroups,err=incidentGroups(c.IncidentProfile,*groups)
     if err!=nil{return c,false,err}
-    if c.IncludeAppLogs && !c.ArtifactGroups["applications"] {return c,false,errors.New("--include-app-logs requires custom applications group")}
+    if c.IncludeAppLogs && !c.ArtifactGroups["applications"] {return c,false,errors.New("--include-app-logs requires container-incident or custom applications group")}
     if c.IncludeWebLogs && !c.ArtifactGroups["web"] {return c,false,errors.New("--include-web-logs requires web-compromise or custom web group")}
 	explicit:=map[string]bool{}
 	f.Visit(func(x *flag.Flag){explicit[x.Name]=true})

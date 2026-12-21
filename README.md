@@ -17,6 +17,8 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
+**3.32.0 — Adaptive Incident Response (source milestone; release validation pending).** Offline, hash-verified scenario-based follow-up planning, review-only recommendations, bilingual outputs, additional collector presets and GUI/CLI access. [Adaptive IR guide](analyst/ADAPTIVE_IR_GUIDE.md).
+
 **3.31.0 stable — Evidence Quality & AI Intelligence (integrated 3.27.1–3.31.0).** Sealed collection summaries, conservative source-family gap matrix, separate observation clocks, per-chunk temporal index and bilingual AI prompts; bounded additional Windows/Linux metadata and native Shell Link header reader. See the [Evidence Quality operator guide](analyst/EVIDENCE_QUALITY_GUIDE.md). All 22 release validation and publication jobs passed, including native Windows/Linux standalone campaigns and six Linux distribution families. The release includes 21 uploaded assets. See the guide for format and production validation limits.
 
 **3.27.0 — previous stable Advanced Forensics and Evidence Corroboration (integrated 3.23.1–3.27.0).** Explicit contextual source clocks; bounded Amcache/Win10 Shimcache native decoding; Windows-host ESENT SRUM and MAM XPRESS readers; opt-in native collection, enterprise Linux metadata/application logs, reproducible corpus and typed additional-evidence review. [Advanced operator guide](analyst/ADVANCED_FORENSICS_GUIDE.md). All 22 release validation and publication jobs passed, including synthetic native Windows ESENT/XPRESS tests and frozen Windows/Linux registry/corroboration campaigns. Native format scope and production validation limitations are documented.
@@ -186,7 +188,7 @@ Both collectors provide [Quick, Standard and Deep profiles](profiles/README.md) 
 | | Windows | Linux |
 |---|---|---|
 | **Collector** | [ArtifactHog.ps1](windows/ArtifactHog.ps1) | [ArtifactHog Linux](linux/) |
-| **Current version** | `2.8.0-rc.1` | `2.9.0-rc.1` |
+| **Current version** | `2.9.0-rc.1` | `2.10.0-rc.1` |
 | **Runtime** | Windows PowerShell 5.1 / PowerShell 7.x | Static Go ELF; no runtime installation |
 | **Distribution** | [Windows script and checksum](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml) | [Linux binaries and checksums](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) |
 | **Documentation** | [Windows guide](windows/README.md) | [Linux guide](linux/README.md) |
@@ -234,7 +236,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.31.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.32.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst

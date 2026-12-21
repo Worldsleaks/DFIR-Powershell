@@ -18,6 +18,7 @@ MATRIX = {
         "log_configuration": ("System Information/Event Log Coverage.csv",),
         "user_activity_metadata": ("System Information/Recent Link Inventory.csv", "System Information/Automatic JumpList Inventory.csv", "System Information/Custom JumpList Inventory.csv", "System Information/UserAssist Inventory.csv"),
         "filesystem_metadata": ("System Information/Temp Inventory.csv", "System Information/Machine Startup Inventory.csv"),
+        "web_logs": ("System Information/IIS Log Inventory.csv",),
         "defender": ("Event Viewer/Microsoft-Windows-Windows Defender_Operational.evtx",),
     },
     "Linux": {
@@ -28,6 +29,8 @@ MATRIX = {
         "system_logs": ("logs/classic/syslog.tail", "logs/classic/messages.tail", "logs/journal.jsonl", "logs/journal.txt"),
         "persistence": ("persistence/system-files.jsonl",),
         "identity": ("system/local-accounts.jsonl",),
+        "sessions": ("logs/failed-logins.txt",),
+        "web_logs": ("logs/web/nginx_access.log.tail", "logs/web/nginx_error.log.tail", "logs/web/apache2_access.log.tail", "logs/web/apache2_error.log.tail", "logs/web/httpd_access_log.tail", "logs/web/httpd_error_log.tail"),
         "software": ("software/dpkg.tsv", "software/rpm.tsv"),
         "filesystem_metadata": ("filesystem/tmp.jsonl", "filesystem/var-tmp.jsonl", "filesystem/dev-shm.jsonl"),
         "containers": ("enterprise/docker-containers.jsonl", "enterprise/podman-containers.jsonl", "enterprise/containerd-namespaces.jsonl", "enterprise/kubelet-pods.jsonl", "enterprise/crio-runtime.jsonl"),

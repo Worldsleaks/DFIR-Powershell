@@ -164,6 +164,13 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require((ai/"ANALYSIS_PROMPT_EN.md").is_file() and (ai/"ANALYSIS_PROMPT_ES.md").is_file(),"bilingual AI prompt missing")
             process=json.loads(next(ai.glob("processes_*.jsonl")).read_text().splitlines()[1])
             require(process["timestamp_utc"] is None and process["observation_utc"] is not None,"observation clock incorrectly exported as event time")
+            adaptive=base/"adaptive-ir"
+            subprocess.run([str(desktop),"adaptive-ir","--input",str(ai),"--sha256",sha(ai/"SHA256SUMS"),"--scenario","cryptomining","--output",str(adaptive)],check=True,timeout=60)
+            adaptive_plan=json.loads((adaptive/"adaptive_plan.json").read_text())
+            require(adaptive_plan["execution_authorized"] is False and adaptive_plan["actions"] and adaptive_plan["derivative_inventory_sha256"]==sha(ai/"SHA256SUMS"),"adaptive plan contract failed")
+            require((adaptive/"PLAN_ES.md").is_file() and (adaptive/"PLAN_EN.md").is_file(),"adaptive bilingual report missing")
+            for line in (adaptive/"SHA256SUMS").read_text().splitlines():
+                checksum,name=line.split("  ",1);require(sha(adaptive/name)==checksum,"adaptive plan checksum mismatch")
             # Native multi-host verification and export: actual directory and ZIP,
             # shared pseudonym policy, independent source coverage and checksum inventory.
             approved=base/"approved.json"
@@ -227,7 +234,7 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require(subprocess.run(cmd,timeout=60).returncode==1,"invented citation was accepted")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, lnk_header_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, adaptive_ir_checked=True, lnk_header_checked=True)
     return results
 
 def main():

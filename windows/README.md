@@ -1,6 +1,6 @@
 # ArtifactHog for Windows
 
-**Version:** `2.8.0-rc.1` · PowerShell 5.1 / 7.x
+**Version:** `2.9.0-rc.1` · PowerShell 5.1 / 7.x
 
 ArtifactHog acquires selected Windows endpoint artifacts into a local, case-specific evidence directory. It records individual collection outcomes and seals the output with SHA-256 hashes, then creates and verifies a ZIP for authorized offline analysis.
 
@@ -165,3 +165,7 @@ Use `-IncludeNativeExecutionFiles` only with explicit authorization for bounded 
 ## Evidence quality and additional metadata
 
 See the [3.31 operator guide](../analyst/EVIDENCE_QUALITY_GUIDE.md) for collection/analysis separation, sealed collection summary, additional metadata and limits.
+
+## Adaptive IR presets
+
+New additive profiles: lateral-movement, data-exfiltration, insider-threat. Sensitive collection remains explicitly opt-in. See the [Adaptive IR guide](../analyst/ADAPTIVE_IR_GUIDE.md); the planner runs independently on the analyst workstation.

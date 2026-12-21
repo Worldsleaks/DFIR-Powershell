@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.8.0-rc.1).
+    ArtifactHog - Windows DFIR triage collector (2.9.0-rc.1).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -40,7 +40,7 @@ param(
     [switch]$IncludePrefetchFiles,
     [switch]$IncludeNativeExecutionFiles,
     [switch]$IncludeUserArtifactMetadata,
-    [ValidateSet('General','Cryptomining','Ssh-Intrusion','Web-Compromise','Ransomware','Custom')][string]$IncidentProfile = 'General',
+    [ValidateSet('General','Cryptomining','Ssh-Intrusion','Web-Compromise','Ransomware','Lateral-Movement','Data-Exfiltration','Insider-Threat','Custom')][string]$IncidentProfile = 'General',
     [string[]]$ArtifactGroups = @()
 )
 
@@ -68,6 +68,9 @@ function Get-ArtifactHogIncidentGroups {
         General { return @() }
         Cryptomining { return @('filesystem','execution') }
         'Ssh-Intrusion' { return @('sessions','filesystem') }
+        'Lateral-Movement' { return @('sessions','filesystem','execution') }
+        'Data-Exfiltration' { return @('sessions','filesystem') }
+        'Insider-Threat' { return @('sessions','filesystem','execution') }
         'Web-Compromise' { return @('filesystem','web') }
         Ransomware { return @('filesystem','execution') }
         Custom {
@@ -892,7 +895,7 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.8.0-rc.1'
+        Version = '2.9.0-rc.1'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier
