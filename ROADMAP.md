@@ -141,7 +141,7 @@ Stable v3.31.0 published after all 22 validation/publication jobs passed (integr
 
 Next: complete native JumpList/UserAssist/BAM/DAM and Windows journal acquisition,
 approved filesystem ACL/xattr metadata, resumable acquisition with verified
-checkpoints; 3.33 multi-host investigation, 3.34 ChronoForge,
+checkpoints; 3.34 ChronoForge,
 3.35 governance, 3.36 enterprise validation, 4.0 stable after measured coverage.
 
 ## 3.32.0 — Adaptive Incident Response
@@ -150,4 +150,4 @@ Stable [v3.32.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.32.0
 
 ## 3.33.0 — Multi-Host Forensic Investigation
 
-Implemented in source; release validation pending. [Operator guide](analyst/MULTIHOST_GUIDE.md). Verified enterprise-bundle investigation, per-acquisition planning, clock-separated references and conservative pairwise links. ChronoForge advanced integration remains the 3.34 milestone.
+Stable [v3.33.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.33.0) published after 22/22 release jobs passed. [Operator guide](analyst/MULTIHOST_GUIDE.md). Verified enterprise-bundle investigation, per-acquisition planning, clock-separated references and conservative pairwise links. ChronoForge advanced integration remains the 3.34 milestone.
