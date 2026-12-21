@@ -196,6 +196,25 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require(not (multihost/"INCOMPLETE").exists(),"multi-host output incomplete")
             for line in (multihost/"SHA256SUMS").read_text().splitlines():
                 checksum,name=line.split("  ",1);require(sha(multihost/name)==checksum,"multi-host derivative checksum mismatch")
+            require(investigation["candidate_links"]==0,"snapshot-only IP must not produce a source-clock candidate")
+            # Positive native control: deliberately match the Windows remote
+            # address to an independently acquired, explicitly clocked Linux SSH event.
+            peer=base/"peer-linux"
+            peer_records=fixture(peer,"Linux",{
+                "logs/classic/auth.log.tail":f"2026-01-01T10:02:00Z synthetic sshd[51]: Accepted publickey for synthetic from {IP} port 1234 ssh2\n".encode()
+            },architecture="amd64",meta_extra={"ComputerName":"peer-synthetic"})
+            positive_manifest=base/"peer-approved.json"
+            positive_manifest.write_text(json.dumps({"schema":"artifacthog.enterprise.case/1","case_id":"synthetic-peer-control",
+                "sources":[{"host_id":"windows","path":str(windows),"sha256":sources[0][1]},
+                           {"host_id":"peer","path":str(peer),"sha256":digest(peer_records["manifest.sha256.csv"])}]}),encoding="utf-8")
+            positive_bundle=base/"peer-enterprise"
+            proc=subprocess.run([str(desktop),"enterprise","bundle","--manifest",str(positive_manifest),
+                                 "--verifier",str(verifier),"--output",str(positive_bundle)],timeout=120)
+            require(proc.returncode in (0,2) and not (positive_bundle/"INCOMPLETE").exists(),"positive peer bundle failed")
+            positive=base/"peer-investigation"
+            subprocess.run([str(desktop),"multihost","--input",str(positive_bundle),"--sha256",sha(positive_bundle/"SHA256SUMS"),"--output",str(positive),"--window-seconds","120"],check=True,timeout=120)
+            positives=json.loads((positive/"02_candidate_links.json").read_text())["links"]
+            require(len(positives)==1 and positives[0]["type"]=="shared_peer_ip_source_time" and positives[0]["gap_seconds"]==60,"frozen source-clock candidate ground truth failed")
             # Native extracted binary readers exercised in the frozen desktop.
             from test_deep_323 import pf,usn,mft
             from corpus_327 import amcache,system,shim_blob
@@ -242,7 +261,7 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require(subprocess.run(cmd,timeout=60).returncode==1,"invented citation was accepted")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, adaptive_ir_checked=True, lnk_header_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, adaptive_ir_checked=True, multihost_checked=True, lnk_header_checked=True)
     return results
 
 def main():
