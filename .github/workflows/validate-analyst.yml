@@ -59,7 +59,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           repository: Worldsleaks/chronoforge
-          ref: 6beaba3a7a0ff3057db0c1be5bbbd2ab601d5053
+          ref: 56dc4aa1dee3b58deffd9c6145cd33f9bea0840e
           path: chronoforge-ci
           persist-credentials: false
       - name: Verify actual ChronoForge import and original references

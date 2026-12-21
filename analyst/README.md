@@ -1,4 +1,6 @@
-# ArtifactHog Analyst — 3.33.0
+# ArtifactHog Analyst — 3.34.0
+
+[Advanced ChronoForge integration](CHRONOFORGE_GUIDE.md) — clock-safe handoffs and exact citation round trip.
 
 [Evidence Quality & AI Intelligence operator guide](EVIDENCE_QUALITY_GUIDE.md) — collection gaps, clock indexes, Windows native LNK header and enterprise metadata.
 

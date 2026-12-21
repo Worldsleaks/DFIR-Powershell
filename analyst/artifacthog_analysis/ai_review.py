@@ -39,7 +39,7 @@ def prepare(source,expected,output,max_events=20000):
                 # Explainable candidate grouping: only exact pseudonyms and source time
                 # within a fixed UTC hour. No severity or compromise verdict.
                 fields=row.get("fields")
-                if isinstance(fields,dict) and row.get("time_basis")=="source" and timestamp(row.get("timestamp_utc")):
+                if isinstance(fields,dict) and (row.get("time_basis")=="source" or (row.get("time_basis")=="source_timestamp" and row.get("upstream_time_basis")=="source")) and timestamp(row.get("timestamp_utc")):
                     clock=timestamp(row["timestamp_utc"])[:13]
                     for key in ("source_ip","remote_address","destination_ip"):
                         token=fields.get(key)
