@@ -141,9 +141,9 @@ Stable v3.31.0 published after all 22 validation/publication jobs passed (integr
 
 Next: complete native JumpList/UserAssist/BAM/DAM and Windows journal acquisition,
 approved filesystem ACL/xattr metadata, resumable acquisition with verified
-checkpoints; 3.32 adaptive IR, 3.33 multi-host investigation, 3.34 ChronoForge,
+checkpoints; 3.33 multi-host investigation, 3.34 ChronoForge,
 3.35 governance, 3.36 enterprise validation, 4.0 stable after measured coverage.
 
 ## 3.32.0 — Adaptive Incident Response
 
-Implemented in source; release validation pending. See [operator guide](analyst/ADAPTIVE_IR_GUIDE.md). Ten review-only scenarios, a verified evidence-gap planner, additive collector profiles, and bilingual offline plans. Multi-host adaptive planning remains future work.
+Stable [v3.32.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.32.0) published after 22/22 release jobs passed. See [operator guide](analyst/ADAPTIVE_IR_GUIDE.md). Ten review-only scenarios, a verified evidence-gap planner, additive collector profiles, and bilingual offline plans. Multi-host adaptive planning remains future work.
