@@ -1,6 +1,6 @@
 # ArtifactHog for Windows
 
-**Version:** `2.4.0-rc.4` · PowerShell 5.1 / 7.x
+**Version:** `2.5.0-rc.1` · PowerShell 5.1 / 7.x
 
 ArtifactHog acquires selected Windows endpoint artifacts into a local, case-specific evidence directory. It records individual collection outcomes and seals the output with SHA-256 hashes, then creates and verifies a ZIP for authorized offline analysis.
 
@@ -151,3 +151,8 @@ also records UDP endpoints, routing and neighbour tables, SMB sessions, firewall
 address/port filters, startup and WMI subscription metadata, drivers and selected
 Prefetch file metadata. Prefetch contents, Amcache, SRUM and filesystem journal
 parsing are not implemented. Windows byte controls remain soft between collectors.
+
+
+## Enterprise incident workflow (3.19)
+
+See the [Enterprise operator guide](../analyst/ENTERPRISE_GUIDE.md) for additive incident profiles, verified multihost AI export, limits, and native validation scope.

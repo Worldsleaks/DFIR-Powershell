@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.4.0-rc.4).
+    ArtifactHog - Windows DFIR triage collector (2.5.0-rc.1).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -33,7 +33,9 @@ param(
     [ValidateRange(0,86400)][int]$MaxDurationSeconds = 0,
     [ValidateRange(0,720)][int]$EventLogHours = 0,
     [string]$CancelFile = '',
-    [switch]$IncludeCommandLines
+    [switch]$IncludeCommandLines,
+    [ValidateSet('General','Cryptomining','Ssh-Intrusion','Web-Compromise','Ransomware','Custom')][string]$IncidentProfile = 'General',
+    [string[]]$ArtifactGroups = @()
 )
 
 function New-ArtifactHogPolicy {
@@ -50,6 +52,67 @@ function New-ArtifactHogPolicy {
     if ($Hours -eq 0) { $Hours=$defaults[3] }
     if ($Total -lt 1 -or $Artifact -lt 1 -or $Duration -lt 1 -or $Hours -lt 1) { throw 'Invalid policy limit.' }
     return @{Profile=$Profile;MaxTotal=[long]$Total*1MB;MaxArtifact=[long]$Artifact*1MB;Duration=$Duration;Hours=$Hours;CancelFile=$CancelFile;Bytes=[long]0;StopReason='';Clock=[Diagnostics.Stopwatch]::StartNew()}
+}
+
+# Incident axes are additive: general acquisition remains enabled.
+function Get-ArtifactHogIncidentGroups {
+    param([string]$Incident='General',[string[]]$Groups=@())
+    if ($Incident -ne 'Custom' -and $Groups.Count) { throw 'ArtifactGroups requires Custom incident profile.' }
+    switch ($Incident) {
+        General { return @() }
+        Cryptomining { return @('filesystem','execution') }
+        'Ssh-Intrusion' { return @('sessions','filesystem') }
+        'Web-Compromise' { return @('filesystem','web') }
+        Ransomware { return @('filesystem','execution') }
+        Custom {
+            if (-not $Groups.Count) { throw 'Custom profile requires artifact groups.' }
+            $selected=@()
+            foreach ($group in $Groups) {
+                if ($group -notin @('filesystem','execution','sessions','web') -or $group -in $selected) { throw 'Invalid or duplicate artifact group.' }
+                $selected += $group.ToLowerInvariant()
+            }
+            return $selected
+        }
+        default { throw 'Unknown incident profile.' }
+    }
+}
+
+# Fixed directories, shallow file metadata only. Never traverse reparse points.
+function Save-ArtifactHogFileInventory {
+    param([string]$Directory,[string]$Destination,[string]$Filter='*',[hashtable]$Policy)
+    $base=Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
+    if (-not $base.PSIsContainer -or ($base.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe or unavailable inventory directory.' }
+    $rows=[Collections.Generic.List[object]]::new()
+    $limited=$false
+    foreach ($item in [IO.Directory]::EnumerateFileSystemEntries($base.FullName,$Filter,[IO.SearchOption]::TopDirectoryOnly)) {
+        if ($rows.Count -ge 5000 -or (Get-ArtifactHogStopReason $Policy)) { $limited=$true;break }
+        try {
+            $entry=Get-Item -LiteralPath $item -Force -ErrorAction Stop
+            $rows.Add([pscustomobject]@{Name=$entry.Name;Length=if ($entry.PSIsContainer) {$null} else {$entry.Length};LastWriteUtc=$entry.LastWriteTimeUtc.ToString('o');Attributes=[string]$entry.Attributes})
+        } catch { $limited=$true;break }
+    }
+    if ($rows.Count) {$rows | Export-Csv -LiteralPath $Destination -NoTypeInformation -Encoding UTF8 -ErrorAction Stop}
+    if ($limited) {throw 'Shallow inventory incomplete: record cap, cancellation or unreadable entry.'}
+}
+
+function Save-ArtifactHogExecutionAvailability {
+    param([string]$Destination)
+    # Presence/size/timestamps only: no hives, ESE databases or raw volume access.
+    $sources=[ordered]@{
+        Amcache=(Join-Path $env:SystemRoot 'AppCompat\Programs\Amcache.hve')
+        ShimcacheBackingHive=(Join-Path $env:SystemRoot 'System32\config\SYSTEM')
+        SRUM=(Join-Path $env:SystemRoot 'System32\sru\SRUDB.dat')
+    }
+    $rows=foreach ($key in $sources.Keys) {
+        try {
+            $item=Get-Item -LiteralPath $sources[$key] -Force -ErrorAction Stop
+            $safe=-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not $item.PSIsContainer
+            [pscustomobject]@{Source=$key;Availability=if($safe){'Present'}else{'NotRegular'};Length=if($safe){$item.Length}else{$null};LastWriteUtc=if($safe){$item.LastWriteTimeUtc.ToString('o')}else{$null}}
+        } catch {
+            [pscustomobject]@{Source=$key;Availability='UnavailableOrDenied';Length=$null;LastWriteUtc=$null}
+        }
+    }
+    $rows | Export-Csv -LiteralPath $Destination -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
 }
 
 function Get-ArtifactHogStopReason {
@@ -359,10 +422,13 @@ function Invoke-ArtifactHogCollection {
         [switch]$NoEventLogs,
         [switch]$BrowserHistory,
         [switch]$CommandLines,
+        [string]$Incident='General',
+        [string[]]$Groups=@(),
         [hashtable]$Policy
     )
     $ErrorActionPreference = 'Stop'
     if (-not $Policy) { $Policy=New-ArtifactHogPolicy }
+    $selectedGroups=@(Get-ArtifactHogIncidentGroups -Incident $Incident -Groups $Groups)
     if ($env:OS -ne 'Windows_NT') { throw 'ArtifactHog requires Windows.' }
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -397,6 +463,11 @@ function Invoke-ArtifactHogCollection {
         'Microsoft-Windows-Bits-Client/Operational', 'Microsoft-Windows-SMBServer/Operational',
         'Microsoft-Windows-SMBClient/Connectivity', 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall',
         'Microsoft-Windows-AppLocker/EXE and DLL', 'Microsoft-Windows-AppLocker/MSI and Script', 'Windows PowerShell')
+    $priority = @('Security','System')
+    if ('sessions' -in $selectedGroups) {$priority += @('Microsoft-Windows-TerminalServices-LocalSessionManager/Operational','Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational','Microsoft-Windows-WinRM/Operational')}
+    if ('execution' -in $selectedGroups) {$priority += @('Microsoft-Windows-Windows Defender/Operational','Microsoft-Windows-Sysmon/Operational','Microsoft-Windows-PowerShell/Operational','Microsoft-Windows-TaskScheduler/Operational')}
+    if ('web' -in $selectedGroups) {$priority += @('Application','Microsoft-Windows-Windows Defender/Operational','Microsoft-Windows-Sysmon/Operational')}
+    $channels = @($priority + @($channels | Where-Object {$_ -notin $priority}))
     $eventSkip = if ($NoEventLogs) { 'Disabled by operator' } else { '' }
     $channelList = @()
     $listError = ''
@@ -408,7 +479,7 @@ function Invoke-ArtifactHogCollection {
     }
     foreach ($channel in $channels) {
         $skip = $eventSkip
-        if (-not $skip -and $Policy.Profile -eq 'Quick' -and $channel -notin $channels[0..4]) { $skip='Quick profile: additional channel excluded' }
+        if (-not $skip -and $Policy.Profile -eq 'Quick' -and $channel -notin $channels[0..([Math]::Max(4,$priority.Count-1))]) { $skip='Quick profile: additional channel excluded' }
         if (-not $skip -and -not $listError -and $channel -notin $channelList) { $skip = 'Channel not installed' }
         $name = $channel.Replace('/', '_') + '.evtx'
         $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path 'Event Viewer' $name) -Source $channel -SkipReason $skip -RequiresCommand 'wevtutil.exe' -Action {
@@ -423,6 +494,15 @@ function Invoke-ArtifactHogCollection {
         }))
     }
 
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Execution Availability.csv' -Source 'Amcache/SYSTEM/SRUM file metadata only' -SkipReason $(if ('execution' -notin $selectedGroups) {'Incident execution group not selected'}) -Action {
+        param($dest); Save-ArtifactHogExecutionAvailability -Destination $dest
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Temp Inventory.csv' -Source 'Windows Temp shallow metadata' -SkipReason $(if ('filesystem' -notin $selectedGroups) {'Incident filesystem group not selected'}) -Action {
+        param($dest); Save-ArtifactHogFileInventory -Directory (Join-Path $env:SystemRoot 'Temp') -Destination $dest -Policy $Policy
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\IIS Log Inventory.csv' -Source 'Default IIS log directory metadata (no HTTP content)' -SkipReason $(if ('web' -notin $selectedGroups) {'Incident web group not selected'}) -Action {
+        param($dest); Save-ArtifactHogFileInventory -Directory (Join-Path $env:SystemDrive 'inetpub\logs\LogFiles') -Destination $dest -Policy $Policy
+    }))
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\DNS Cache.csv' -Source 'Get-DnsClientCache' -RequiresCommand Get-DnsClientCache -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-DnsClientCache | Select-Object Entry, Name, Type, Status, Section, TimeToLive, DataLength, Data }
@@ -457,11 +537,11 @@ function Invoke-ArtifactHogCollection {
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Drivers.csv' -Source 'Win32_SystemDriver metadata' -RequiresCommand Get-CimInstance -Action {
         param($dest); Save-ArtifactHogCsv $dest { Get-CimInstance Win32_SystemDriver | Select-Object Name, State, StartMode, ServiceType, PathName }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Prefetch Inventory.csv' -Source 'Prefetch file metadata only' -SkipReason $(if ($Policy.Profile -eq 'Quick') { 'Quick profile: file inventory excluded' } else { '' }) -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Prefetch Inventory.csv' -Source 'Prefetch file metadata only' -SkipReason $(if ($Policy.Profile -eq 'Quick' -and 'execution' -notin $selectedGroups) { 'Quick profile: file inventory excluded' } else { '' }) -Action {
         param($dest)
         $prefetch=Join-Path $env:SystemRoot 'Prefetch'
         if (-not (Test-Path -LiteralPath $prefetch -PathType Container)) { throw 'Prefetch directory unavailable' }
-        Save-ArtifactHogCsv $dest { Get-ChildItem -LiteralPath $prefetch -Filter '*.pf' -File | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Select-Object Name, Length, @{Name='LastWriteUtc';Expression={$_.LastWriteTimeUtc.ToString('o')}} }
+        Save-ArtifactHogFileInventory -Directory $prefetch -Destination $dest -Filter '*.pf' -Policy $Policy
     }))
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\ComputerInfo.txt' -Source 'Get-ComputerInfo' -RequiresCommand Get-ComputerInfo -Action {
         param($dest)
@@ -593,7 +673,7 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.4.0-rc.4'
+        Version = '2.5.0-rc.1'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier
@@ -612,6 +692,8 @@ function Invoke-ArtifactHogCollection {
         BrowserHistoryEnabled = [bool]$BrowserHistory
         EventLogsDisabled = [bool]$NoEventLogs
         Profile = $Policy.Profile
+        IncidentProfile = $Incident
+        ArtifactGroups = $selectedGroups
         CommandLinesEnabled = [bool]$CommandLines
         CollectionCancelled = [bool]$stop
         Limits = @{MaxArtifactBytes=$Policy.MaxArtifact; MaxTotalBytes=$Policy.MaxTotal; CollectionDurationSeconds=$Policy.Duration; EventLogHours=$Policy.Hours; SoftByteTargets=$true}
@@ -641,7 +723,7 @@ function Invoke-ArtifactHogCollection {
 if ($MyInvocation.InvocationName -ne '.') {
     try {
         $policy = New-ArtifactHogPolicy -Profile $Profile -Total $MaxTotalMiB -Artifact $MaxArtifactMiB -Duration $MaxDurationSeconds -Hours $EventLogHours -CancelFile $CancelFile
-        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -Policy $policy)
+        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -Incident $IncidentProfile -Groups $ArtifactGroups -Policy $policy)
     } catch {
         Write-Error -ErrorRecord $_ -ErrorAction Continue
         Write-Warning 'ArtifactHog did not complete successfully. Any evidence directory or partial archive has been retained.'

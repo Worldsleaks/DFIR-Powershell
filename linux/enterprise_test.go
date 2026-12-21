@@ -28,3 +28,20 @@ func TestCPUSampleAndUnitFields(t *testing.T){
     got:=unitDirectives([]byte("User=fixture\nRestart=always\nEnvironment=SECRET\nExecStart=/bin/example --secret\n"))
     if len(got)!=2||got["User"][0]!="fixture"{t.Fatalf("%v",got)}
 }
+
+func TestIncidentProfilesAndMetadata(t *testing.T){
+    cfg,_,err:=parseArgs([]string{"--profile=quick","--incident-profile=cryptomining"},&bytes.Buffer{})
+    if err!=nil || !cfg.ArtifactGroups["filesystem"] || cfg.Profile!="quick" || cfg.CommandLines || cfg.IncludeWebLogs {t.Fatalf("invalid policy: %+v %v",cfg,err)}
+    for _,args:=range [][]string{{"--incident-profile=custom"},{"--artifact-groups=filesystem"},{"--incident-profile=custom","--artifact-groups=../"},{"--include-web-logs"}}{
+        if _,_,err:=parseArgs(args,&bytes.Buffer{});err==nil{t.Fatalf("accepted invalid options: %v",args)}
+    }
+    dir:=t.TempDir()
+    mustWrite(t,filepath.Join(dir,"one"),"NEVER_READ_CONTENT")
+    mustWrite(t,filepath.Join(dir,"two"),"synthetic")
+    out:=&bytes.Buffer{}
+    if _,err:=collectDirectoryMetadata(context.Background(),dir,out,1);err!=errIncomplete{t.Fatalf("expected cap: %v",err)}
+    if strings.Contains(out.String(),"NEVER_READ_CONTENT"){t.Fatal("file content collected")}
+    link:=filepath.Join(t.TempDir(),"link")
+    if err:=os.Symlink(dir,link);err!=nil{t.Fatal(err)}
+    if _,err:=collectDirectoryMetadata(context.Background(),link,out,3);err==nil{t.Fatal("followed directory link")}
+}

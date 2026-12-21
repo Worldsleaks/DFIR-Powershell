@@ -28,6 +28,12 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn("sensitive-case-name",json.dumps(self.catalog.list_cases()))
         self.assertTrue(self.catalog.verify_case(self.cid)["verified"])
         self.assertEqual(self.catalog.get_acquisition_summary(self.cid)["outcomes"],{"Collected":2})
+        coverage=self.catalog.get_collection_coverage(self.cid,limit=1)
+        self.assertEqual(coverage["next_offset"],1)
+        self.assertEqual(len(coverage["rows"][0]["sha256"]),64)
+        self.assertNotIn("sensitive-case-name",json.dumps(coverage))
+        self.assertIn("findings",self.catalog.get_findings(self.cid))
+        with self.assertRaises(ValueError):self.catalog.get_findings(self.cid,limit=101)
         result=self.catalog.search_timeline(self.cid,limit=1)
         self.assertTrue(result["truncated"])
         self.assertEqual(result["next_offset"],1)
@@ -53,7 +59,7 @@ class CatalogTests(unittest.TestCase):
         async def run():
             async with Client(build_server(self.catalog)) as client:
                 tools=(await client.list_tools()).tools
-                self.assertEqual({t.name for t in tools},{"list_cases","verify_case","get_acquisition_summary","search_timeline","get_evidence_reference"})
+                self.assertEqual({t.name for t in tools},{"list_cases","verify_case","get_acquisition_summary","search_timeline","get_evidence_reference","get_collection_coverage","get_findings"})
                 self.assertTrue(all(t.annotations.read_only_hint for t in tools))
                 response=await client.call_tool("search_timeline",{"case_id":self.cid,"limit":1})
                 self.assertFalse(response.is_error)
@@ -67,7 +73,7 @@ class CatalogTests(unittest.TestCase):
             "--case-root",str(self.root),"--verifier",os.environ["ARTIFACTHOG_VERIFY"],"--allow-model-access"])
         async def run():
             async with Client(params) as client:
-                self.assertEqual(len((await client.list_tools()).tools),5)
+                self.assertEqual(len((await client.list_tools()).tools),7)
                 response=await client.call_tool("verify_case",{"case_id":self.cid})
                 self.assertFalse(response.is_error)
                 self.assertIn("verified",str(response))

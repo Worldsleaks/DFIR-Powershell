@@ -128,6 +128,7 @@ def package(source, dest, tag, commit, include_sbom=False):
             or validation["scenarios"][-1].get("binary_sha256") != verified[binary][1]
             or validation["scenarios"][-1].get("artifact_catalog_checked") is not True
             or validation["scenarios"][-1].get("linux_replay_checked") is not True
+            or validation["scenarios"][-1].get("enterprise_bundle_checked") is not True
             or validation["scenarios"][-1].get("ai_export_checked") is not True
             or build.get("schema") != "artifacthog.desktop-build/1" or build.get("suite") != tag[1:]
             or build.get("source_commit") != commit or build.get("target") != target

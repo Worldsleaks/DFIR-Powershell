@@ -55,13 +55,11 @@ func collectAll(c *collector) {
 		c.command("network/addresses.txt","ifconfig","-a")
 		c.command("network/ipv4-routes.txt","route","-n")
 	}
-    // Give authentication and audit data priority over expensive inventories.
+    // Mining campaigns benefit from a CPU sample before slow log collection.
+    if c.cfg.IncidentProfile=="cryptomining" {c.collectCPU()}
     c.collectLogs()
-    if c.cfg.Profile!="quick" {
-        c.capture("system/process-cpu.jsonl","two bounded procfs CPU tick snapshots",func(w io.Writer)(string,error){
-            return collectProcessCPU(c.ctx,"/proc",w,c.cfg.MaxProcesses,time.Second)
-        })
-    } else { c.skip("system/process-cpu.jsonl","/proc/[pid]/stat","Skipped","Quick: second CPU snapshot excluded") }
+    if c.cfg.IncidentProfile!="cryptomining" {c.collectCPU()}
+    c.collectIncident()
     c.command("network/firewall-nft.txt","nft","list","ruleset")
 	// Do not use commands which may automatically load legacy firewall kernel modules.
 	c.command("system/uname.txt","uname","-a")

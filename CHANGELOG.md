@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.19.0 — Enterprise Incident Response
+
+- Additive incident profiles on independently maintained Linux and Windows collectors.
+- Early CPU sampling, bounded temporary filesystem inventory, failed login snapshots and explicit web log tails; Windows execution-source availability and bounded metadata.
+- Externally verified multihost AI bundle, shared pseudonyms, source-time timeline and candidate correlations, bilingual HTML and CSV/JSON.
+- Offline SIEM query plans and two paginated, redacted read-only MCP tools.
+- Native release gate exercises frozen multihost bundle and checksums; no production certification or full native artifact parsers claimed.
+
 ## 3.18.0 — AI-ready evidence engine
 
 - Independent offline `ai-export` CLI and frozen desktop entry; verified JSONL chunks grouped by forensic category, with context in every chunk.

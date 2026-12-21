@@ -91,3 +91,11 @@ Candidates are not disk/memory images, completeness guarantees, exhaustive detec
 - [x] Native CI / release gates: v3.18.0 published after 22 successful validation/publication jobs.
 - [ ] 3.19 enterprise VM validation, deeper filesystem/Prefetch/Amcache/SRUM parsing,
   specialized incident profiles and cross-host correlation.
+
+## 3.19.0 — Enterprise Incident Response
+
+- [x] Additive Linux/Windows incident profiles and custom allowlisted groups.
+- [x] Bounded temporary filesystem metadata, failed login history, opt-in known web logs, Windows execution-source availability.
+- [x] Verified multihost AI derivatives, shared source-time candidate links and bilingual incident summary.
+- [x] Offline SIEM query plans, expanded read-only MCP, native frozen bundle gate.
+- [ ] Native Prefetch/Amcache/Shimcache/SRUM/MFT/USN decoders, expanded web/audit parsers, independent enterprise VM and staging tenant validation.
