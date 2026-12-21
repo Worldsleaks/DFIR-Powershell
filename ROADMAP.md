@@ -98,4 +98,17 @@ Candidates are not disk/memory images, completeness guarantees, exhaustive detec
 - [x] Verified multihost AI derivatives, shared source-time candidate links and bilingual incident summary.
 - [x] Offline SIEM query plans, expanded read-only MCP, native frozen bundle gate.
 - [x] Stable v3.19.0 published after 22 successful validation/publication jobs.
-- [ ] Native Prefetch/Amcache/Shimcache/SRUM/MFT/USN decoders, expanded web/audit parsers, independent enterprise VM and staging tenant validation.
+- [x] Follow-on milestone: limited native readers, web and audit analysis (see 3.23 below).
+- [ ] Independent enterprise VM and staging tenant validation.
+
+## 3.19.1–3.23.0 — Integrated Deep Forensics and AI Review
+
+| Milestone | Implemented scope |
+|---|---|
+| 3.19.1 | PID identity rechecks, rotation enumeration bounds, derivative integrity and journal reception time semantics |
+| 3.20.0 | Limited Prefetch/MFT/USN binary readers, opt-in Prefetch copies, explicit external registry/ESE CSV contracts |
+| 3.21.0 | Linux namespaces/runtime hints, capability and seccomp metadata, expanded persistence, rotated HTTP source events and audit serial groups |
+| 3.22.0 | Verified ChronoForge 0.4 handoff, pinned public integration test |
+| 3.23.0 | Offline evidence-bound AI review, exact citation validation and native release gates |
+
+- [ ] Native Amcache/Shimcache/SRUM, compressed Prefetch, sparse USN and complete NTFS; wider ground-truth corpus and approved enterprise/tenant validation.

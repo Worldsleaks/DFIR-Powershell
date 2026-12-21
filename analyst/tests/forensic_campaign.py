@@ -177,9 +177,31 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
                 checksum,name=line.split("  ",1)
                 require(sha(bundle/name)==checksum,"enterprise derivative digest mismatch")
             require(not list(bundle.rglob("*.sqlite")),"raw case db disclosed")
+            # Native extracted binary readers exercised in the frozen desktop.
+            from test_deep_323 import pf,usn,mft
+            for kind,data in (("prefetch",pf()),("usn",usn()),("mft",mft())):
+                raw=base/(kind+".bin");raw.write_bytes(data);dest=base/(kind+"-native")
+                subprocess.run([str(desktop),"native-windows","--input",str(raw),"--sha256",sha(raw),"--kind",kind,"--output",str(dest)],check=True,timeout=60)
+                record=json.loads((dest/"native_events.jsonl").read_text().splitlines()[0])
+                require(record["evidence"]["sha256"]==sha(raw),"native source digest missing")
+                require(not (dest/"INCOMPLETE").exists(),"native derivative incomplete")
+            bridge=base/"chronoforge"
+            subprocess.run([str(desktop),"chronoforge-export","--input",str(bundle),"--sha256",sha(bundle/"SHA256SUMS"),"--output",str(bridge)],check=True,timeout=120)
+            require(json.loads((bridge/"bridge-index.json").read_text())["events"]>0,"empty ChronoForge bridge")
+            packet=base/"ai-review"
+            proc=subprocess.run([str(desktop),"ai-review","prepare","--input",str(bridge),"--sha256",sha(bridge/"SHA256SUMS"),"--output",str(packet)],timeout=120)
+            require(proc.returncode in (0,2) and not (packet/"INCOMPLETE").exists(),"review packet incomplete")
+            row=json.loads((packet/"review_events.jsonl").read_text().splitlines()[0])
+            response=base/"model-response.json"
+            review={"schema":"artifacthog.ai_review/1","hypotheses":[{"claim":"Synthetic candidate","confidence":"low","evidence_ids":[row["reference_id"]],"alternative":"Benign activity"}]}
+            response.write_text(json.dumps(review),encoding="utf-8")
+            cmd=[str(desktop),"ai-review","validate","--packet",str(packet),"--sha256",sha(packet/"SHA256SUMS"),"--response",str(response)]
+            subprocess.run(cmd,check=True,timeout=60)
+            review["hypotheses"][0]["evidence_ids"]=["AH:"+"0"*32];response.write_text(json.dumps(review),encoding="utf-8")
+            require(subprocess.run(cmd,timeout=60).returncode==1,"invented citation was accepted")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True)
     return results
 
 def main():

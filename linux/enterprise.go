@@ -2,6 +2,8 @@
 package main
 
 import (
+    "errors"
+    "syscall"
     "context"
     "encoding/json"
     "fmt"
@@ -19,7 +21,13 @@ var numericRotation=regexp.MustCompile(`^\.([1-9][0-9]{0,2})(\.gz)?$`)
 var dateRotation=regexp.MustCompile(`^[-.]([0-9]{8})(\.gz)?$`)
 func rotationNames(source string,limit int)([]string,bool,error){
     dir,base:=filepath.Dir(source),filepath.Base(source)
-    entries,err:=os.ReadDir(dir);if err!=nil{return nil,false,err}
+    // Avoid unbounded enumeration on hostile or very large log directories.
+    fd,err:=syscall.Open(dir,syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC,0)
+    if err!=nil{return nil,false,err}
+    f:=os.NewFile(uintptr(fd),dir);defer f.Close()
+    entries,err:=f.ReadDir(10001);if err!=nil && !errors.Is(err,io.EOF){return nil,false,err}
+    enumerationLimited:=len(entries)>10000
+    if enumerationLimited {entries=entries[:10000]}
     type item struct{name string; order int; modified time.Time}
     var matches []item
     for _,entry:=range entries{
@@ -39,8 +47,8 @@ func rotationNames(source string,limit int)([]string,bool,error){
         if !matches[i].modified.Equal(matches[j].modified){return matches[i].modified.After(matches[j].modified)}
         return matches[i].name<matches[j].name
     })
-    limited:=len(matches)>limit
-    if limited{matches=matches[:limit]}
+    limited:=enumerationLimited || len(matches)>limit
+    if len(matches)>limit{matches=matches[:limit]}
     names:=make([]string,0,len(matches))
     for _,m:=range matches{names=append(names,filepath.Join(dir,m.name))}
     return names,limited,nil

@@ -51,3 +51,6 @@ The campaign uses isolated synthetic evidence and unprivileged containers. Real 
 ## Enterprise incident workflow (3.19)
 
 See the [Enterprise operator guide](ENTERPRISE_GUIDE.md) for additive incident profiles, verified multihost AI export, limits, and native validation scope.
+
+
+3.23 additionally gates frozen Prefetch/MFT/USN extracted-fixture decoding, ChronoForge handoff and accepted/rejected AI citation response; the Linux analyst job imports against pinned public ChronoForge 0.4 source. See [Deep Forensics guide](DEEP_FORENSICS_GUIDE.md).

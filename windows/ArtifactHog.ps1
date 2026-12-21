@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.5.0-rc.1).
+    ArtifactHog - Windows DFIR triage collector (2.6.0-rc.1).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -34,6 +34,7 @@ param(
     [ValidateRange(0,720)][int]$EventLogHours = 0,
     [string]$CancelFile = '',
     [switch]$IncludeCommandLines,
+    [switch]$IncludePrefetchFiles,
     [ValidateSet('General','Cryptomining','Ssh-Intrusion','Web-Compromise','Ransomware','Custom')][string]$IncidentProfile = 'General',
     [string[]]$ArtifactGroups = @()
 )
@@ -113,6 +114,49 @@ function Save-ArtifactHogExecutionAvailability {
         }
     }
     $rows | Export-Csv -LiteralPath $Destination -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
+}
+
+# Opt-in bounded copy of regular Prefetch files (not a snapshot; read-only).
+# Do not follow reparse entries, traverse other directories, or read raw volumes.
+function Copy-ArtifactHogBoundedFile {
+    param([string]$Source,[string]$Destination,[hashtable]$Policy,[long]$Limit=16MB)
+    $item=Get-Item -LiteralPath $Source -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Not a regular source file'}
+    $cap=[Math]::Min([long]$Limit,[Math]::Min([long]$Policy.MaxArtifact,[long]($Policy.MaxTotal-$Policy.Bytes)))
+    if ($item.Length -le 0 -or $item.Length -gt $cap) {throw 'Prefetch source exceeds byte policy or is empty'}
+    $length=[long]$item.Length;$modified=$item.LastWriteTimeUtc
+    $src=[IO.File]::Open($item.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+        if ($src.Length -ne $length) {throw 'Source changed before copy'}
+        $out=[IO.File]::Open($Destination,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try {
+            $buffer=New-Object byte[] 65536;$remaining=$length
+            while ($remaining -gt 0) {
+                if (Get-ArtifactHogStopReason $Policy) {throw 'Copy interrupted by policy'}
+                $read=$src.Read($buffer,0,[int][Math]::Min($buffer.Length,$remaining))
+                if ($read -le 0) {throw 'Source shortened during copy'}
+                $out.Write($buffer,0,$read);$remaining-=$read
+            }
+            if ($src.ReadByte() -ne -1) {throw 'Source grew during copy'}
+        } finally {$out.Dispose()}
+        $after=Get-Item -LiteralPath $Source -Force -ErrorAction Stop
+        if (($after.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $after.Length -ne $length -or $after.LastWriteTimeUtc -ne $modified) {throw 'Live source changed during copy'}
+    } finally {$src.Dispose()}
+}
+
+function Get-ArtifactHogPrefetchCandidates {
+    param([string]$Directory)
+    $base=Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
+    if (-not $base.PSIsContainer -or ($base.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unsafe Prefetch directory'}
+    $candidates=[Collections.Generic.List[object]]::new();$limited=$false;$seen=0
+    foreach ($path in [IO.Directory]::EnumerateFiles($base.FullName,'*.pf',[IO.SearchOption]::TopDirectoryOnly)) {
+        $seen++
+        if ($seen -gt 1024) {$limited=$true;break}
+        $item=Get-Item -LiteralPath $path -Force -ErrorAction Stop
+        if (-not $item.PSIsContainer -and -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.Name -match '^[A-Za-z0-9._-]{1,200}\.pf$') {$candidates.Add($item)} else {$limited=$true}
+    }
+    if ($candidates.Count -gt 64) {$limited=$true}
+    return @{Files=@($candidates | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 64);Limited=$limited}
 }
 
 function Get-ArtifactHogStopReason {
@@ -422,6 +466,7 @@ function Invoke-ArtifactHogCollection {
         [switch]$NoEventLogs,
         [switch]$BrowserHistory,
         [switch]$CommandLines,
+        [switch]$PrefetchFiles,
         [string]$Incident='General',
         [string[]]$Groups=@(),
         [hashtable]$Policy
@@ -494,6 +539,25 @@ function Invoke-ArtifactHogCollection {
         }))
     }
 
+    $pfCoverage='Native Windows/Prefetch-coverage'
+    if ($PrefetchFiles -and -not (Get-ArtifactHogStopReason $Policy)) {
+        try {
+            $pf=Get-ArtifactHogPrefetchCandidates (Join-Path $env:SystemRoot 'Prefetch')
+            foreach ($item in $pf.Files) {
+                $current=$item.FullName
+                $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path 'Native Windows\Prefetch' $item.Name) -Source 'Selected regular Prefetch file; live copy' -Action {
+                    param($dest);Copy-ArtifactHogBoundedFile -Source $current -Destination $dest -Policy $Policy
+                }))
+            }
+            $now=Get-ArtifactHogUtc
+            $results.Add([pscustomobject][ordered]@{Artifact=$pfCoverage;Source='Prefetch';Status=if ($pf.Limited) {'Partial'} else {'NoData'};StartedUtc=$now;EndedUtc=$now;Bytes=$null;Detail=('Candidate coverage: {0} selected; at most 1024 enumerated, 64 copied' -f $pf.Files.Count)})
+        } catch {
+            $now=Get-ArtifactHogUtc
+            $results.Add([pscustomobject][ordered]@{Artifact=$pfCoverage;Source='Prefetch';Status='Unavailable';StartedUtc=$now;EndedUtc=$now;Bytes=$null;Detail='Prefetch enumeration unavailable or denied'})
+        }
+    } else {
+        $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath $pfCoverage -Source 'Prefetch' -SkipReason 'Explicit Prefetch files opt-in required' -Action {}))
+    }
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Execution Availability.csv' -Source 'Amcache/SYSTEM/SRUM file metadata only' -SkipReason $(if ('execution' -notin $selectedGroups) {'Incident execution group not selected'}) -Action {
         param($dest); Save-ArtifactHogExecutionAvailability -Destination $dest
     }))
@@ -673,7 +737,7 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.5.0-rc.1'
+        Version = '2.6.0-rc.1'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier
@@ -695,6 +759,7 @@ function Invoke-ArtifactHogCollection {
         IncidentProfile = $Incident
         ArtifactGroups = $selectedGroups
         CommandLinesEnabled = [bool]$CommandLines
+        PrefetchFilesEnabled = [bool]$PrefetchFiles
         CollectionCancelled = [bool]$stop
         Limits = @{MaxArtifactBytes=$Policy.MaxArtifact; MaxTotalBytes=$Policy.MaxTotal; CollectionDurationSeconds=$Policy.Duration; EventLogHours=$Policy.Hours; SoftByteTargets=$true}
         OutputBytes = $Policy.Bytes
@@ -723,7 +788,7 @@ function Invoke-ArtifactHogCollection {
 if ($MyInvocation.InvocationName -ne '.') {
     try {
         $policy = New-ArtifactHogPolicy -Profile $Profile -Total $MaxTotalMiB -Artifact $MaxArtifactMiB -Duration $MaxDurationSeconds -Hours $EventLogHours -CancelFile $CancelFile
-        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -Incident $IncidentProfile -Groups $ArtifactGroups -Policy $policy)
+        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -PrefetchFiles:$IncludePrefetchFiles -Incident $IncidentProfile -Groups $ArtifactGroups -Policy $policy)
     } catch {
         Write-Error -ErrorRecord $_ -ErrorAction Continue
         Write-Warning 'ArtifactHog did not complete successfully. Any evidence directory or partial archive has been retained.'
