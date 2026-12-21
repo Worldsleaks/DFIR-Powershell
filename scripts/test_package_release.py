@@ -29,7 +29,7 @@ class PackageTests(unittest.TestCase):
 
     def test_inventory(self):
         self.build()
-        self.assertEqual(len(list(self.dest.iterdir())), 13)
+        self.assertEqual(len(list(self.dest.iterdir())), 14)
         with self.assertRaises(ValueError):
             self.build()
     def test_tampered(self):

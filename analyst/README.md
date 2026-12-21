@@ -22,3 +22,63 @@ python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/art
 ```
 
 Creates a **new** directory with self-contained offline `report.html`, full `report.json`, `events.csv`, and `correlations.csv`. The HTML shows up to 1,000 events and links no external resources. CSV exports neutralize formula-like cells; JSON preserves normalized values. Report files contain potentially sensitive forensic identifiers: store them with approved access controls (POSIX restrictive creation modes; configure Windows ACLs separately). Neither report generation nor timeline analysis modifies evidence. An interrupted or failed write may leave an incomplete output directory; do not treat it as a finished report.
+
+## MCP server (3.0.0 candidate)
+The optional local MCP server uses the official Python SDK version specified in
+`requirements-mcp.txt`. It serves only a dedicated analyst-approved folder of
+immutable, verified evidence copies. Install the dependency in an isolated
+environment using your organization's approved package mirror and dependency review:
+
+```bash
+python -m venv .venv
+# Activate the virtual environment for your platform.
+python -m pip install -r requirements-mcp.txt
+python -m artifacthog_analysis.mcp_server --case-root /evidence/approved \
+  --verifier /trusted/artifacthog-verify --allow-model-access
+```
+
+For a compatible host using local stdio, configure its server entry (replace
+absolute paths including the virtual environment and PYTHONPATH):
+
+```json
+{
+  "mcpServers": {
+    "artifacthog": {
+      "command": "/absolute/analyst/.venv/bin/python",
+      "args": ["-m", "artifacthog_analysis.mcp_server", "--case-root", "/evidence/approved", "--verifier", "/trusted/artifacthog-verify", "--allow-model-access"],
+      "env": {"PYTHONPATH": "/absolute/analyst"}
+    }
+  }
+}
+```
+
+On Windows use the environment's `Scripts/python.exe` and Windows paths. Client
+configuration conventions differ; this example is for hosts using the
+`mcpServers` convention. No remote HTTP listener exists.
+
+| Tool | Purpose |
+|---|---|
+| list_cases | Opaque IDs for up to 100 direct-child case copies |
+| verify_case | Reverify integrity using the fixed trusted verifier |
+| get_acquisition_summary | Collection outcome counts |
+| search_timeline | UTC range and event-type filters; at most 100 results |
+| get_evidence_reference | Source SHA-256, record and candidate PID correlations |
+
+Only normalized timestamps, event types, numeric process/port/event IDs and
+approved provenance values are returned; raw evidence, filenames of cases,
+process names, IP addresses, log messages and arbitrary filesystem access are
+not exposed. This is data minimization, **not anonymization**. Even redacted
+forensic results may be sensitive; a host may transmit them to a remote model.
+Obtain authorization before using the explicit `--allow-model-access` flag,
+and apply the organization's evidence handling and AI policies. Run as an
+unprivileged analyst on offline copies mounted read-only. The MCP tool annotations
+are advisory; the actual scope is enforced by the catalog, fixed executable,
+verification, typed filters and bounded result set. No collection, commands,
+network lookups, file export or remediation tools are registered.
+
+The optional `--expected-digests` accepts a trusted operator-provided JSON
+object mapping opaque case IDs (from list_cases) to independently recorded
+SHA-256 hashes. Restart after changing the case catalog. A verification without
+an independent digest checks internal consistency only. The server serializes
+case analyses (one at a time), re-verifies on each query, and is intended for
+stable offline copies, not concurrently changing or actively hostile filesystems.

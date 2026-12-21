@@ -29,8 +29,34 @@ jobs:
       - name: Build trusted verifier
         working-directory: verify
         run: go build -trimpath -o ../analyst/verify-test.exe .
-      - name: Test offline timeline against actual verifier
+      - name: Install pinned optional MCP SDK
+        working-directory: analyst
+        run: python -m pip install -r requirements-mcp.txt
+      - name: Test timeline, reporting and MCP against actual verifier
         working-directory: analyst
         env:
+          ARTIFACTHOG_MCP_REQUIRED: '1'
           ARTIFACTHOG_VERIFY: ${{ github.workspace }}/analyst/verify-test.exe
         run: python -m unittest discover -s tests -v
+
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Package analyst source distribution
+        run: python scripts/package-analyst.py analyst analyst-dist
+      - name: Check distribution
+        run: (cd analyst-dist && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artifacthog-analyst
+          path: analyst-dist/
+          if-no-files-found: error
+          retention-days: 90
