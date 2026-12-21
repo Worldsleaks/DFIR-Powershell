@@ -111,4 +111,5 @@ Candidates are not disk/memory images, completeness guarantees, exhaustive detec
 | 3.22.0 | Verified ChronoForge 0.4 handoff, pinned public integration test |
 | 3.23.0 | Offline evidence-bound AI review, exact citation validation and native release gates |
 
+- [x] Stable v3.23.0 published after all 22 validation/publication jobs passed. Milestones 3.19.1–3.23.0 are integrated in this suite release, not separate tags.
 - [ ] Native Amcache/Shimcache/SRUM, compressed Prefetch, sparse USN and complete NTFS; wider ground-truth corpus and approved enterprise/tenant validation.
