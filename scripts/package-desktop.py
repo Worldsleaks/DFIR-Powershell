@@ -31,7 +31,8 @@ def main():
         or validation.get("host")!=expected_host or validation.get("source_commit")!=os.environ.get("GITHUB_SHA")
         or len(validation.get("scenarios",[]))!=6 or any(s["status"]!="pass" for s in validation["scenarios"])
         or validation["scenarios"][-1].get("frozen_evtx_checked")!=(expected_host=="Windows")
-        or validation["scenarios"][-1].get("binary_sha256")!=digest(a.binary)):
+        or validation["scenarios"][-1].get("binary_sha256")!=digest(a.binary)
+        or validation["scenarios"][-1].get("linux_replay_checked") is not True):
         raise ValueError("native forensic campaign did not pass")
     a.output.mkdir()
     shutil.copyfile(a.binary,a.output/name)

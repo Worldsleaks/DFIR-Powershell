@@ -126,6 +126,7 @@ def package(source, dest, tag, commit, include_sbom=False):
             or any(s.get("status") != "pass" for s in validation["scenarios"])
             or validation["scenarios"][-1].get("frozen_evtx_checked") != (host == "Windows")
             or validation["scenarios"][-1].get("binary_sha256") != verified[binary][1]
+            or validation["scenarios"][-1].get("linux_replay_checked") is not True
             or build.get("schema") != "artifacthog.desktop-build/1" or build.get("suite") != tag[1:]
             or build.get("source_commit") != commit or build.get("target") != target
             or build.get("binary_sha256") != verified[binary][1]):

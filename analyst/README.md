@@ -1,4 +1,4 @@
-# ArtifactHog Analyst — 3.16.0
+# ArtifactHog Analyst — 3.16.1
 
 Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
 
@@ -19,6 +19,8 @@ records the SHA-256 of the supplied export.
 
 See [Microsoft Sentinel and Defender XDR](MICROSOFT_GUIDE.md) and the [synthetic validation campaign](VALIDATION.md). Native Windows and Linux x64 desktop downloads bundle Python/Tk and the parser; use the separate trusted Verify binary.
 
+Read the [Linux replay and enterprise guide](LINUX_REPLAY_GUIDE.md) for the four new Linux candidate rules and standalone replay.
+
 From this directory:
 
 ```bash
@@ -27,7 +29,7 @@ python -m artifacthog_analysis.timeline /cases/DFIR-fixture.zip --verifier /trus
 
 Omit --sha256 only if no external trusted digest is available; internal consistency does not establish authenticity. Input must be a stable, read-only offline copy. The verifier is an operator-configured executable, never derived from case input. Files parsed by the analyst are rehashed against their manifest; ZIP paths are not extracted. Limits are 32 MiB per artifact, 128 MiB of parsed bytes, 20,000 events and 20,000 correlations. The output must be new and outside evidence. Malformed or oversized source data produces explicit coverage warnings, not silent conclusions.
 
-Supported: Windows process/connection/MSI CSV, Linux process JSONL, ISO-time journal and classic logs, Linux audit epoch records. Timestamps without a timezone are not guessed; process or connection snapshots use collector end observations where needed. PID associations are **candidate same-acquisition links**, not proof of process identity or malicious activity. Native EVTX and opt-in Linux socket ownership are supported with the bounds below; browser databases and ambiguous syslog timestamps are not decoded. Raw log messages and command-line arguments are excluded from timeline output.
+Supported: Windows process/connection/MSI CSV, Linux process JSONL, ISO-time journal and classic logs, Linux audit epoch records. Timestamps without a timezone are not guessed; process or connection snapshots use collector end observations where needed. PID associations are **candidate same-acquisition links**, not proof of process identity or malicious activity. Native EVTX and opt-in Linux socket ownership are supported with the bounds below; browser databases and unrecognized logs are not decoded; selected ambiguous authentication records are retained with unresolved time basis. Raw log messages and command-line arguments are excluded from timeline output.
 
 Each event cites the sealed artifact path, SHA-256 and logical record number (CSV data rows start at 2; JSONL/log lines start at 1). JSON is versioned as artifacthog.timeline/1. This is not a forensic imaging or enterprise certification.
 

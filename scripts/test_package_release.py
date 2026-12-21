@@ -58,7 +58,7 @@ class PackageTests(unittest.TestCase):
             host="Windows" if target.startswith("windows") else "Linux"
             name=f"artifacthog-desktop-{target}"+(".exe" if host=="Windows" else "")
             records={
-                f"validation-{target}.json":{"schema":"artifacthog.validation/1","suite":"3.16.0","source_commit":"a"*40,"host":host,"scenarios":[{"status":"pass"}]*5+[{"status":"pass","frozen_evtx_checked":host=="Windows","binary_sha256":package_release.sha256(group/name)}]},
+                f"validation-{target}.json":{"schema":"artifacthog.validation/1","suite":"3.16.0","source_commit":"a"*40,"host":host,"scenarios":[{"status":"pass"}]*5+[{"status":"pass","frozen_evtx_checked":host=="Windows","linux_replay_checked":True,"binary_sha256":package_release.sha256(group/name)}]},
                 f"desktop-dependencies-{target}.json":{"schema":"artifacthog.desktop-build/1","suite":"3.16.0","source_commit":"a"*40,"target":target,"binary_sha256":package_release.sha256(group/name)}
             }
             for file,data in records.items(): (group/file).write_text(json.dumps(data))

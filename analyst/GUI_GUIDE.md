@@ -1,6 +1,6 @@
 # ArtifactHog — desktop case workspace
 
-**Suite 3.16.0 · milestone 3.14**
+**Suite 3.16.1 · milestone 3.14**
 
 ArtifactHog Desktop is a local Tkinter application layered over the verified
 SQLite case API. It does not start a web server, expose a listening port,

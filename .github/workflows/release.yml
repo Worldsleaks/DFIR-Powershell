@@ -21,7 +21,7 @@ on:
       tag:
         description: 'Suite tag matching VERSION (vX.Y.Z or vX.Y.Z-rc.N)'
         required: true
-        default: 'v3.16.0'
+        default: 'v3.16.1'
         type: string
 permissions:
   contents: read
@@ -130,5 +130,5 @@ jobs:
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --draft "${draft_flags[@]}" \
             --title "ArtifactHog $TAG" \
-            --notes "Validated suite build: Windows and Linux collectors (component RCs), independent verifier, standalone Windows/Linux x64 desktop, analyst source, bilingual reports and read-only Microsoft pivots. Includes native synthetic forensic campaign results, SHA-256 inventories, scoped CycloneDX SBOM, desktop build inputs and GitHub build provenance. No live tenant or enterprise certification. Use only on authorized systems."
+            --notes "Validated suite build: Windows and Linux collectors (component RCs), independent verifier, standalone Windows/Linux x64 desktop, analyst source, bilingual reports read-only Microsoft pivots, and bounded Linux authentication/proc metadata replay. Includes native synthetic forensic campaign results, SHA-256 inventories, scoped CycloneDX SBOM, desktop build inputs and GitHub build provenance. No live tenant or enterprise certification. Use only on authorized systems."
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${release_flags[@]}"

@@ -1,6 +1,6 @@
 # ArtifactHog — multi-host case management and reporting
 
-**Suite 3.16.0** · Milestones 3.10, 3.12, 3.13 and 3.16
+**Suite 3.16.1** · Milestones 3.10, 3.12, 3.13 and 3.16
 
 This workflow runs entirely on a protected analyst workstation with Python
 3.11+ (standard-library SQLite) and a trusted ArtifactHog Verify executable.
@@ -75,7 +75,7 @@ A nonzero reported limit with a valid output is not an integrity failure.
 
 ## 3. Local persistence and anomaly detection
 
-Each import runs the versioned built-in ruleset `artifacthog.local/1`.
+Each import runs the versioned built-in ruleset `artifacthog.local/2`.
 To run independently on a single verified copy without SQLite:
 
 ```bash
@@ -95,6 +95,10 @@ python -m artifacthog_analysis.detections /evidence/endpoint-a.zip \
 | AH-LNX-002 | World-writable regular system service, loader or system cron file metadata | High |
 | AH-LNX-003 | Non-root-owned regular system service/loader file metadata | Medium |
 | AH-LNX-004 | Known system persistence symlink lexically targets /tmp, /var/tmp or /dev/shm | Medium |
+| AH-LNX-005 | At least five normalized SSH failures from one explicit IP within 600 seconds with resolved clocks | Medium |
+| AH-LNX-006 | Root sudo command explicitly references a temporary executable | Medium |
+| AH-LNX-007 | Explicit Linux process executable metadata identifies memfd | Medium |
+| AH-LNX-008 | At least three distinct account password changes within 60 seconds with resolved clocks | Medium |
 | AH-XPL-001 | Process image explicitly observed in a recognized temporary directory | Low |
 | AH-WIN-006 | At least five normalized Security auditing 4625 records from one explicit source IP within 600 seconds | Medium |
 
@@ -122,7 +126,7 @@ Use the separate Sigma workflow for supported local Sigma rule definitions.
 The detection JSON contains rule ID, title, priority, candidate confidence,
 artifact/record/SHA-256 references, bounded details, suggested next steps
 and source coverage. Records retain UTC source or observation time where
-available. Missing or partial inputs do not establish absence of activity.
+available. Unresolved Linux source clocks carry an explicit basis and are excluded from time-dependent analysis. Missing or partial inputs do not establish absence of activity.
 
 ## 4. Register approved indicators and review candidates
 
@@ -253,3 +257,5 @@ UTC/observation filters, review history and output checksums. No
 enterprise certification, automatic containment or real-tenant testing
 is implied. The existing MCP interface remains a redacted read-only
 offline evidence catalog, not a SQLite case editor or network connector.
+
+In 3.16.1 unresolved Linux authentication clocks are excluded from temporal correlations and time-filtered queries, but explicit source IP observations remain available for exact IOC matching. Re-ingest evidence into a new case to apply the updated ruleset; retain old cases for audit. See [Linux replay guide](LINUX_REPLAY_GUIDE.md).

@@ -59,6 +59,10 @@ new MCP permissions.
 
 Read-only Microsoft Sentinel / Defender XDR pivots with fixed templates and explicit authorization. Native standalone Windows/Linux x64 desktop builds, synthetic forensic campaign and validated release publication gate. Microsoft connectors require authorized staging tenant validation.
 
+## 3.16.1 Linux enterprise maintenance
+
+Structured Linux authentication and proc-executable observations, unresolved clock safeguards, four additional candidate rules, bounded external text replay, volatile-first ordering and faster cross-host candidate expiry. Public synthetic tests and native release campaigns; private organizational logs stay out of GitHub.
+
 ## Next steps
 
 - Broader native EVTX test corpus, structured journal records, optional trusted timezone policy, richer Sigma mapping and live import validation against deployed DFIR platforms.

@@ -140,7 +140,7 @@ def observations(timeline,detection,observed_at):
     for ev in timeline["events"]:
         f=ev["fields"]
         # Explicit roles only. An EVTX source/destination is not assumed to be remote/local.
-        roles=("remote_address",) if ev["type"]=="network_connection" else ("source_ip","destination_ip") if ev["type"]=="windows_event" else ()
+        roles=("remote_address",) if ev["type"]=="network_connection" else ("source_ip","destination_ip") if ev["type"]=="windows_event" else ("source_ip",) if ev["type"]=="log_event" and f.get("action") in ("ssh_success","ssh_failure") else ()
         for role in roles:
             ip=valid_ip(f.get(role))
             if ip:
@@ -214,6 +214,7 @@ def search_events(db,host=None,event_type=None,start=None,end=None,limit=100,off
             ts=timestamp(value)
             if not ts:raise ValueError("explicit timezone required")
             clauses.append("e.timestamp_utc"+op+"?");params.append(ts)
+    if start is not None or end is not None:clauses.append("e.time_basis != 'unresolved_source'")
     if start and end and timestamp(start)>timestamp(end):raise ValueError("invalid time range")
     sql="SELECT a.host_id,e.evidence_sha256,e.payload FROM events e JOIN acquisitions a USING(evidence_sha256)"
     if clauses:sql+=" WHERE "+" AND ".join(clauses)
@@ -262,11 +263,16 @@ def correlate(db,window=3600,include_private=False,source_only=False):
     sql="""SELECT o.*,a.host_id,a.analysis_version FROM observations o JOIN acquisitions a USING(evidence_sha256)
            WHERE o.kind='ip' ORDER BY o.value,o.timestamp_utc,o.observation_id"""
     for row in db.execute(sql):
-        if source_only and row["time_basis"]!="source":continue
+        if row["time_basis"]=="unresolved_source" or source_only and row["time_basis"]!="source":continue
         ip=ipaddress.ip_address(row["value"])
         if not include_private and not ip.is_global:continue
         if row["value"]!=previous:recent={};previous=row["value"]
         clock=dt.datetime.fromisoformat(row["timestamp_utc"].replace("Z","+00:00"))
+        # Rows are ordered by indicator and UTC. Drop expired hosts before pair checks.
+        while recent:
+            oldest=next(iter(recent))
+            if (clock-recent[oldest][0]).total_seconds()<=window:break
+            del recent[oldest]
         for host,(prior_time,prior) in recent.items():
             if host==row["host_id"]:continue
             checks+=1
@@ -280,6 +286,7 @@ def correlate(db,window=3600,include_private=False,source_only=False):
                           "confidence":"candidate","references":[observation_ref(prior),observation_ref(row)],
                           "limitation":"Shared address and bounded time gap only; not communication, lateral movement or common compromise."})
         if limited:break
+        recent.pop(row["host_id"],None)  # refresh insertion order for expiry
         recent[row["host_id"]]=(clock,row)
     match_sql="""SELECT o.*,a.host_id,a.analysis_version,i.note FROM observations o JOIN acquisitions a USING(evidence_sha256)
                  JOIN iocs i ON i.kind=o.kind AND i.value=o.value ORDER BY o.kind,o.value,o.observation_id LIMIT ?"""

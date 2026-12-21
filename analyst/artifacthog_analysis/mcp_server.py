@@ -108,7 +108,7 @@ class CaseCatalog:
             raise ValueError("use ISO-8601 timestamps with explicit timezone and ordered range")
         def search(e):
             t=build_timeline(e)
-            matches=[x for x in t["events"] if (not start or x["timestamp"]>=start) and (not end or x["timestamp"]<=end) and (not event_type or x["type"]==event_type)]
+            matches=[x for x in t["events"] if (not (start or end) or x["time_basis"]!="unresolved_source") and (not start or x["timestamp"]>=start) and (not end or x["timestamp"]<=end) and (not event_type or x["type"]==event_type)]
             return {"events":[self._event(x) for x in matches[offset:offset+limit]],"matched":len(matches),
                     "offset":offset,"next_offset":offset+limit if len(matches)>offset+limit else None,
                     "truncated":len(matches)>offset+limit,"analysis_warning_count":len(t["warnings"]),

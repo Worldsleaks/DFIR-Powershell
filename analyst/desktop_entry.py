@@ -3,7 +3,7 @@ import sys
 import argparse
 import time
 from pathlib import Path
-from artifacthog_analysis import __version__, gui, casework, integrations, evtx
+from artifacthog_analysis import __version__, gui, casework, integrations, evtx, linux_replay
 from artifacthog_analysis.gui_backend import Workspace
 
 def self_test(args):
@@ -52,7 +52,7 @@ def main(argv=None):
         return 0
     if args == ["--help"]:
         print("ArtifactHog Desktop " + __version__ + "\nRun without arguments for GUI; --db PATH opens a trusted case.\n"
-              "casework --help | integrations --help | --version")
+              "casework --help | integrations --help | linux-replay --help | --version")
         return 0
     # Called only by the verified EVTX parser subprocess on a temporary member.
     if args and args[0] == "--internal-evtx-worker":
@@ -63,6 +63,8 @@ def main(argv=None):
         return casework.main(args[1:])
     if args and args[0] == "integrations":
         return integrations.main(args[1:])
+    if args and args[0] == "linux-replay":
+        return linux_replay.main(args[1:])
     return gui.main(args)
 
 if __name__ == "__main__":
