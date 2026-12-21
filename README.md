@@ -17,14 +17,36 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-The current source suite candidate is **3.16.0-rc.1** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+The current source suite candidate is **3.16.0-rc.2** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
 
 ## User documentation
 
 Start with the [English operator and analyst user guide](analyst/USER_GUIDE.md):
 acquisition profiles, independent verification, reporting, advanced offline
 analysis, SOC integrations, MCP, troubleshooting and enterprise lab validation.
-See also the [multi-host case management and reporting guide](analyst/CASE_GUIDE.md).
+See also the [multi-host case management and reporting guide](analyst/CASE_GUIDE.md) and [desktop and bilingual reporting guide](analyst/GUI_GUIDE.md).
+
+## 3.16.0-rc.2 — desktop workspace and bilingual reports
+
+- **3.14:** optional local Python/Tk desktop for verified SQLite case creation
+  and ingestion, paginated timeline search, finding reviews, local IOC
+  registration, cross-host correlation and report generation.
+- **English and Spanish reports:** use `--language en|es|both` for the
+  individual-acquisition and case-level report CLIs; the desktop defaults
+  to both. Bilingual outputs preserve canonical source fields and contain
+  separate language inventories and a final root checksum inventory.
+- No new Python package dependency, network listener or MCP write capability.
+
+```bash
+cd analyst
+python -m artifacthog_analysis.gui
+python -m artifacthog_analysis.casework report --db /analysis/IR-001.sqlite --language both --output /analysis/IR-001-bilingual
+```
+
+See the [desktop and bilingual reporting guide](analyst/GUI_GUIDE.md).
+Tk is optional; headless systems can use the existing CLI.
+The native graphical smoke test runs in a Linux virtual display; manual
+workstation validation remains pending.
 
 ## 3.16.0-rc.1 — local case investigations
 
@@ -45,8 +67,7 @@ Run from the analyst distribution. The database is a sensitive local derived
 index, not original evidence; host labels are analyst assigned, not
 authenticated identities. Candidate findings and shared indicators require
 review, not automatic incident attribution. See [case workflow and
-limitations](analyst/CASE_GUIDE.md). Milestones 3.14 (GUI) and 3.15 (Microsoft
-connectors) are not included; collector and verifier versions remain unchanged.
+limitations](analyst/CASE_GUIDE.md). Milestone 3.14 is now delivered in rc.2; 3.15 (Microsoft connectors) remains pending. Collector and verifier versions remain unchanged.
 
 ## 3.11.0-rc.2 — forensic reliability hotfix
 
@@ -145,7 +166,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.16.0-rc.1) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.16.0-rc.2) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst

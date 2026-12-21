@@ -32,11 +32,11 @@ jobs:
       - name: Install pinned analysis dependencies and MCP SDK
         working-directory: analyst
         run: python -m pip install -r requirements-mcp.txt -r requirements-analysis.txt
-      - name: Install native age for isolated encryption test
+      - name: Install native age and Tk virtual display for isolated tests
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y age
+          sudo apt-get install -y age xvfb xauth python3-tk
           echo "ARTIFACTHOG_AGE_REQUIRED=1" >> "$GITHUB_ENV"
       - name: Create a synthetic Windows event log fixture
         if: runner.os == 'Windows'
@@ -54,6 +54,12 @@ jobs:
           ARTIFACTHOG_MCP_REQUIRED: '1'
           ARTIFACTHOG_VERIFY: ${{ github.workspace }}/analyst/verify-test.exe
         run: python -m unittest discover -s tests -v
+      - name: Native desktop smoke test (Linux virtual display)
+        if: runner.os == 'Linux'
+        working-directory: analyst
+        env:
+          ARTIFACTHOG_GUI_REQUIRED: '1'
+        run: xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p test_gui_smoke.py -v
 
   package:
     needs: test
