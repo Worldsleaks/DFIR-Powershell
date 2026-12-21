@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "2.5.0-rc.1"
+const version = "2.5.0-rc.2"
 const mib int64 = 1024 * 1024
 
 type config struct {
@@ -38,6 +38,7 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	f.StringVar(&c.Profile,"profile","standard","quick, standard, or deep (sensitive options remain explicit)")
 	f.DurationVar(&c.MaxDuration,"max-duration",10*time.Minute,"collection time budget; sealing is excluded")
 	f.BoolVar(&c.SkipArchive, "skip-archive", false, "retain sealed directory without ZIP")
+	f.BoolVar(&c.SkipArchive, "artifacts-only", false, "alias for --skip-archive: individual artifacts and catalog only")
 	f.BoolVar(&c.SkipLogs, "skip-logs", false, "skip journal, classic logs and kernel log")
 	f.BoolVar(&c.SocketOwners, "include-socket-owners", false, "opt in to bounded same-namespace socket inode/PID snapshots (no file contents)")
 	f.BoolVar(&c.CommandLines, "include-command-lines", false, "opt in to process command lines (may expose sensitive arguments)")
@@ -202,7 +203,7 @@ func run(parent context.Context,cfg config) (int, error) {
 	if err := log.Sync(); err != nil { return 1, err }
 	if err := log.Close(); err != nil { return 1, err }
 	// No file within root is changed after manifest creation.
-	manifest, err := seal(root)
+	manifest, err := sealWithCatalog(root,c.results)
 	if err != nil { return 1, err }
 	if !cfg.SkipArchive {
 		archive, err := createVerifiedArchive(root, manifest)
@@ -210,6 +211,7 @@ func run(parent context.Context,cfg config) (int, error) {
 		fmt.Println("Verified archive:", archive)
 		fmt.Println("Archive SHA-256:", archive+".sha256")
 	}
+	fmt.Println("Individual artifact catalog:", filepath.Join(root,"artifact-catalog.json"))
 	fmt.Println("Evidence directory retained:", root)
 	if partial { fmt.Println("Review acquisition-status.csv for failed or partial collectors."); return 2, nil }
 	return 0, nil

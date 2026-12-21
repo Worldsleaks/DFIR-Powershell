@@ -1,6 +1,6 @@
 # ArtifactHog — multi-host case management and reporting
 
-**Suite 3.16.1** · Milestones 3.10, 3.12, 3.13 and 3.16
+**Suite 3.16.2** · Milestones 3.10, 3.12, 3.13 and 3.16
 
 This workflow runs entirely on a protected analyst workstation with Python
 3.11+ (standard-library SQLite) and a trusted ArtifactHog Verify executable.
@@ -75,7 +75,7 @@ A nonzero reported limit with a valid output is not an integrity failure.
 
 ## 3. Local persistence and anomaly detection
 
-Each import runs the versioned built-in ruleset `artifacthog.local/2`.
+Each import runs the versioned built-in ruleset `artifacthog.local/3`.
 To run independently on a single verified copy without SQLite:
 
 ```bash
@@ -99,6 +99,7 @@ python -m artifacthog_analysis.detections /evidence/endpoint-a.zip \
 | AH-LNX-006 | Root sudo command explicitly references a temporary executable | Medium |
 | AH-LNX-007 | Explicit Linux process executable metadata identifies memfd | Medium |
 | AH-LNX-008 | At least three distinct account password changes within 60 seconds with resolved clocks | Medium |
+| AH-LNX-009 | Known mining tool name in process metadata (exact name/basename) | Medium |
 | AH-XPL-001 | Process image explicitly observed in a recognized temporary directory | Low |
 | AH-WIN-006 | At least five normalized Security auditing 4625 records from one explicit source IP within 600 seconds | Medium |
 

@@ -50,6 +50,11 @@ for entry in manifest:
     assert p.stat().st_mode & 0o777 == 0o600
     assert p.stat().st_size == int(entry["Bytes"])
     assert hashlib.sha256(p.read_bytes()).hexdigest() == entry["SHA256"]
+catalog = json.loads((root / "artifact-catalog.json").read_text())
+assert catalog["schema"] == "artifacthog.artifact_catalog/1"
+assert {r["path"] for r in catalog["artifacts"]} == {r["Path"] for r in manifest} - {"artifact-catalog.json"}
+for row in catalog["artifacts"]:
+    assert row["review_required"] and row["sha256"] == hashlib.sha256((root / row["path"]).read_bytes()).hexdigest()
 processes = [json.loads(line) for line in (root / "system/processes.jsonl").read_text().splitlines()]
 assert processes and all("pid" in p and "command_line" not in p for p in processes)
 statuses = list(csv.DictReader((root / "acquisition-status.csv").open()))

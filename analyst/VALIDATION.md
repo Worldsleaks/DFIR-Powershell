@@ -1,4 +1,4 @@
-# ArtifactHog 3.16.1 forensic validation campaign
+# ArtifactHog 3.16.2 forensic validation campaign
 
 This is a deterministic synthetic ground-truth campaign, not an independent
 laboratory certification. No actual enterprise incident, production tenant,
@@ -18,7 +18,7 @@ campaign, the collector/verifier/analyst suites and exact asset hashes.
 | Multi-host correlation and local IOC registration | One shared-IP candidate link between the two labelled hosts; three exact IOC observations; one review; partial coverage disclosed |
 | Bilingual report | 16 hashes in root inventory, matching canonical findings, redacted arguments, escaped HTML and CSV formulas |
 | Tamper, incorrect hash, duplicate manifest | All rejected; previous case rows and database foreign keys intact |
-| Frozen native desktop | Verified import with actual verifier, six tabs, event query and bilingual export; Windows also decodes a real synthetic EVTX with the frozen worker; both native executables run the unverified synthetic Linux replay and check all four new rules |
+| Frozen native desktop | Verified import with actual verifier, seven views, event query and bilingual export; Windows also decodes a real synthetic EVTX with the frozen worker; both native executables run the unverified synthetic Linux replay and check all four replay rules; verify catalog and raw single-artifact copy integrity |
 
 Run the source investigation campaign locally (from repository root, trusted
 matching verifier executable required):
@@ -44,3 +44,5 @@ production API schema. Component collectors and verifier retain their own RC
 versions and limitations. Live tenant tests, native ARM/other architecture
 desktop tests, independent custody assessment and manual accessibility checks
 remain future work.
+
+The campaign uses isolated synthetic evidence and unprivileged containers. Real enterprise server deployment, privileged Docker host configuration testing and live tenant integration remain pending.

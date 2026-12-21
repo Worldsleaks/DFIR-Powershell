@@ -74,3 +74,9 @@ Structured Linux authentication and proc-executable observations, unresolved clo
 - Expand correlation beyond PID observations only after adding validated identity and time semantics.
 
 Candidates are not disk/memory images, completeness guarantees, exhaustive detection engines, or production certifications.
+
+## 3.16.2 — Independent collection and analysis
+
+- Delivered in this update: catalog and artifact-only collection, desktop navigation/artifact browser, streaming external replay, systemd/cron/container configuration metadata, and mining-name investigative lead.
+- 3.16.x next: scalable case indexing, wider benign and production endpoint validation, authorized live provider tests, native Linux architectures beyond x64 and further IOC enrichment.
+- Production validation requires approved test hosts and representative organizational datasets; no enterprise certification or live production coverage is claimed.

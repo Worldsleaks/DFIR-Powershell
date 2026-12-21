@@ -196,6 +196,8 @@ func (c *collector) collectServices(){
 func collectPersistence(w io.Writer)(string,error){
 	enc:=json.NewEncoder(w)
 	roots:=[]string{"/etc/systemd/system","/usr/lib/systemd/system","/lib/systemd/system",
+		"/etc/systemd/user","/usr/lib/systemd/user","/lib/systemd/user","/run/systemd/system","/run/systemd/transient",
+		"/etc/containers/systemd","/usr/share/containers/systemd","/etc/docker/daemon.json",
 		"/etc/init.d","/etc/rc.d/init.d","/etc/rc.local","/etc/crontab","/etc/anacrontab",
 		"/etc/cron.d","/etc/cron.hourly","/etc/cron.daily","/etc/cron.weekly","/etc/cron.monthly",
 		"/var/spool/cron","/var/spool/cron/crontabs","/etc/ld.so.preload"}

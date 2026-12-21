@@ -8,6 +8,7 @@ import sys
 from . import __version__
 from .casework import REVIEW_STATES
 from .gui_backend import Workspace, PAGE_SIZE
+from .artifact_catalog import load_inventory, review_copy
 
 try:
     import tkinter as tk
@@ -15,7 +16,7 @@ try:
 except ImportError:
     tk=None
 
-BG="#131a24"; PANEL="#1e2937"; SURFACE="#263344"; TEXT="#eef2f6"; MUTED="#a5b3c4"; ACCENT="#e7ae65"; BORDER="#354456"
+BG="#10151e"; PANEL="#192330"; SURFACE="#253448"; TEXT="#f1f5f9"; MUTED="#b1c0d0"; ACCENT="#f2b66e"; BORDER="#36495e"
 EVENT_TYPES=("","process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner")
 REPORT_LANGUAGE={"English":"en","Español":"es","English + Español":"both"}
 
@@ -97,9 +98,9 @@ class Desktop:
         self.root=root;self.workspace=None;self.summary=None;self.busy=False
         self.jobs=queue.Queue();self.buttons=[];self.tables=[];self.offsets={"events":0,"findings":0}
         self.next_offsets={"events":None,"findings":None};self.event_filters=(None,None,None,None)
-        self.verifier="";self.report_path=""
+        self.verifier="";self.report_path="";self.catalog_inputs=None;self.catalog_rows=[]
         root.title("ArtifactHog | DFIR Case Workspace")
-        root.geometry("1220x820");root.minsize(920,620);root.configure(bg=BG)
+        root.geometry("1440x880");root.minsize(1080,680);root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.styles()
         self.header();self.body();self.footer()
@@ -115,6 +116,9 @@ class Desktop:
         style.configure("Panel.TFrame",background=PANEL)
         style.configure("TLabel",background=BG,foreground=TEXT)
         style.configure("Muted.TLabel",background=BG,foreground=MUTED)
+        style.configure("Section.TLabel",background=BG,foreground=TEXT,font=("TkDefaultFont",14,"bold"))
+        style.configure("Nav.TButton",background=PANEL,foreground=MUTED,anchor="w",padding=(12,11),borderwidth=0)
+        style.configure("NavActive.TButton",background=SURFACE,foreground=ACCENT,anchor="w",padding=(12,11),borderwidth=0)
         style.configure("Header.TLabel",background=BG,foreground=TEXT,font=("TkDefaultFont",20,"bold"))
         style.configure("Metric.TLabel",background=PANEL,foreground=ACCENT,font=("TkDefaultFont",20,"bold"))
         style.configure("MetricName.TLabel",background=PANEL,foreground=MUTED)
@@ -128,6 +132,8 @@ class Desktop:
         style.configure("TCheckbutton",background=BG,foreground=TEXT)
         style.map("TCheckbutton",background=[("active",BG)])
         style.configure("TNotebook",background=BG,borderwidth=0)
+        style.configure("Workspace.TNotebook",background=BG,borderwidth=0)
+        style.layout("Workspace.TNotebook.Tab",[])
         style.configure("TNotebook.Tab",background=PANEL,foreground=MUTED,padding=(16,9),font=("TkDefaultFont",10,"bold"))
         style.map("TNotebook.Tab",background=[("selected",SURFACE)],foreground=[("selected",ACCENT)])
         style.configure("Treeview",background=PANEL,fieldbackground=PANEL,foreground=TEXT,rowheight=26,borderwidth=0)
@@ -142,7 +148,7 @@ class Desktop:
     def header(self):
         top=ttk.Frame(self.root,padding=(22,16,22,10));top.pack(fill="x")
         brand=ttk.Frame(top);brand.pack(side="left",fill="x",expand=True)
-        ttk.Label(brand,text="ArtifactHog",style="Header.TLabel").pack(anchor="w")
+        ttk.Label(brand,text="ArtifactHog  /  Analyst",style="Header.TLabel").pack(anchor="w")
         self.case_label=tk.StringVar(value="Local DFIR workspace  •  "+__version__)
         ttk.Label(brand,textvariable=self.case_label,style="Muted.TLabel").pack(anchor="w",pady=(3,0))
         self.button(top,"New case",self.new_case,requires_case=False).pack(side="right",padx=(7,0))
@@ -157,10 +163,28 @@ class Desktop:
         self.progress=ttk.Progressbar(foot,mode="indeterminate",length=120);self.progress.pack(side="right")
 
     def body(self):
-        self.tabs=ttk.Notebook(self.root);self.tabs.pack(fill="both",expand=True,padx=22,pady=6)
-        for name,build in (("Overview",self.overview),("Events",self.events_tab),("Findings",self.findings_tab),
-                           ("Indicators",self.ioc_tab),("Correlations",self.correlations_tab),("Reports",self.reports_tab)):
-            page=ttk.Frame(self.tabs,padding=12);self.tabs.add(page,text=name);build(page)
+        shell=ttk.Frame(self.root);shell.pack(fill="both",expand=True,padx=18,pady=6)
+        side=ttk.Frame(shell,style="Panel.TFrame",padding=(10,14));side.pack(side="left",fill="y",padx=(0,12))
+        ttk.Label(side,text="INVESTIGATION",style="MetricName.TLabel").pack(anchor="w",padx=9,pady=(0,8))
+        self.tabs=ttk.Notebook(shell,style="Workspace.TNotebook");self.tabs.pack(side="left",fill="both",expand=True)
+        self.nav=[]
+        sections=(("Overview",self.overview),("Events",self.events_tab),("Findings",self.findings_tab),
+                  ("Indicators",self.ioc_tab),("Correlations",self.correlations_tab),("Reports",self.reports_tab),
+                  ("Artifacts",self.artifacts_tab))
+        for index,(name,build) in enumerate(sections):
+            page=ttk.Frame(self.tabs,padding=14);self.tabs.add(page,text=name);build(page)
+            nav=ttk.Button(side,text=name,style="Nav.TButton",width=15,command=lambda i=index:self.tabs.select(i))
+            nav.pack(fill="x",pady=2);self.nav.append(nav)
+        ttk.Separator(side).pack(fill="x",pady=12)
+        ttk.Label(side,text="LOCAL WORKSPACE",style="MetricName.TLabel").pack(anchor="w",padx=9)
+        ttk.Label(side,text="No automatic upload",style="MetricName.TLabel").pack(anchor="w",padx=9,pady=5)
+        self.tabs.bind("<<NotebookTabChanged>>",self.nav_changed)
+        self.nav_changed()
+
+    def nav_changed(self,event=None):
+        active=self.tabs.index(self.tabs.select())
+        for index,nav in enumerate(self.nav):
+            nav.configure(style="NavActive.TButton" if index==active else "Nav.TButton")
 
     def table(self,parent,columns,height=10,detail=True):
         table=RecordTable(parent,columns,height);table.frame.pack(fill="both",expand=True,pady=(4,4))
@@ -181,6 +205,15 @@ class Desktop:
         table.inspector.configure(state="disabled")
 
     def overview(self,page):
+        ttk.Label(page,text="Investigation overview",style="Section.TLabel").pack(anchor="w",pady=(0,10))
+        actions=ttk.Frame(page);actions.pack(fill="x",pady=(0,12))
+        for title,desc,action,label in (
+            ("Collect only","Run a native collector on the authorized endpoint. No desktop required.",lambda:self.tabs.select(6),"Browse artifacts"),
+            ("Investigate a case","Import verified evidence, review findings and generate reports.",self.new_case,"Create case")):
+            panel=ttk.Frame(actions,style="Panel.TFrame",padding=12);panel.pack(side="left",fill="x",expand=True,padx=(0,8))
+            ttk.Label(panel,text=title,style="MetricName.TLabel").pack(anchor="w")
+            ttk.Label(panel,text=desc,style="MetricName.TLabel",wraplength=320).pack(anchor="w",pady=5)
+            self.button(panel,label,action,requires_case=False).pack(anchor="w")
         self.metrics={}
         metricbar=ttk.Frame(page);metricbar.pack(fill="x",pady=(0,12))
         for key,title in (("hosts","HOSTS"),("acquisitions","ACQUISITIONS"),("events","EVENTS"),("findings","FINDINGS"),("iocs","REGISTERED IOCs")):
@@ -275,9 +308,62 @@ class Desktop:
         self.button(page,"Copy report path",self.copy_report).pack(anchor="w")
         ttk.Label(page,text="Open the HTML files manually from the output directory. Review data-handling rules before sharing; verify SHA256SUMS.",wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=10)
 
+    def artifacts_tab(self,page):
+        ttk.Label(page,text="Individual evidence artifacts",style="Section.TLabel").pack(anchor="w",pady=(0,6))
+        ttk.Label(page,text="Open a verified extraction directly, without creating a case. Review raw data before sending any copy to an approved AI.",style="Muted.TLabel",wraplength=880).pack(anchor="w",pady=(0,11))
+        bar=ttk.Frame(page);bar.pack(fill="x")
+        self.button(bar,"Open extraction…",self.open_artifacts,requires_case=False,accent=True).pack(side="left")
+        self.copy_artifact_button=self.button(bar,"Create review copy…",self.copy_artifact,requires_case=False)
+        self.copy_artifact_button.pack(side="left",padx=8)
+        self.artifact_query=tk.StringVar()
+        ttk.Label(bar,text="Filter path / format").pack(side="left",padx=(12,6))
+        ttk.Entry(bar,textvariable=self.artifact_query,width=24).pack(side="left",fill="x",expand=True)
+        self.artifact_query.trace_add("write",lambda *_:self.filter_artifacts())
+        self.artifact_status=tk.StringVar(value="No extraction opened.")
+        ttk.Label(page,textvariable=self.artifact_status,style="Muted.TLabel",wraplength=850).pack(anchor="w",pady=8)
+        self.artifact_table=self.table(page,[("path","Artifact path",320),("format","Format",90),("bytes","Bytes",100),("status","Outcome",110),("sha","SHA-256",180)])
+        self.artifact_table.tree.bind("<<TreeviewSelect>>",lambda _: (self.inspect(self.artifact_table),self.update_buttons()))
+        ttk.Label(page,text="Raw review copies are not anonymized. Originals are never modified. No file is sent automatically.",style="Muted.TLabel",wraplength=880).pack(anchor="w",pady=6)
+
+    def filter_artifacts(self):
+        if not hasattr(self,"artifact_table"):return
+        query=self.artifact_query.get().casefold().strip()
+        rows=[r for r in self.catalog_rows if not query or query in (r["path"]+" "+r["format"]+" "+r["status"]).casefold()]
+        self.artifact_table.fill(rows[:500],lambda r:(r["path"],r["format"],f'{r["bytes"]:,}',r["status"],short(r["sha256"],24)))
+        self.inspect(self.artifact_table)
+        self.update_buttons()
+
+    def open_artifacts(self):
+        d=Dialog(self.root,"Open verified extraction",[
+            ("evidence","Sealed ZIP or directory","","evidence"),("verifier","Trusted Verify executable",self.verifier,"file"),
+            ("digest","Independent SHA-256 (optional)","","text")],
+            notice="The extraction can be inspected without importing a case. The external digest is optional; without it only internal consistency is checked.")
+        if not d.result:return
+        r=d.result
+        if not r["evidence"] or not r["verifier"]:return
+        def done(result):
+            self.catalog_inputs=(r["evidence"],r["verifier"],r["digest"] or None)
+            self.catalog_rows=result["artifacts"];self.verifier=r["verifier"]
+            self.artifact_status.set(f'{result["total_artifacts"]:,} individual artifacts • {result["catalog_source"]} catalog • {"independent digest compared" if result["digest_compared"] else "internal consistency only"} • first 500 matching rows shown')
+            self.filter_artifacts()
+        self.run("Verifying extraction and reading catalog…",lambda:load_inventory(r["evidence"],r["verifier"],r["digest"] or None),done)
+
+    def copy_artifact(self):
+        row=self.artifact_table.selected()
+        if not row or not self.catalog_inputs:return
+        if not messagebox.askyesno("Sensitive raw review copy","Create an unredacted local copy of this one artifact and provenance JSON? Review and minimize it before sharing. No upload will occur.",parent=self.root):return
+        output=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW review-copy directory",initialfile="artifact-review")
+        if not output:return
+        source,verifier,expected=self.catalog_inputs
+        self.run("Reverifying selected artifact and writing local review copy…",
+            lambda:review_copy(source,verifier,expected,row["path"],output,row["sha256"]),
+            lambda result:self.status.set("Local raw review copy created: "+result["path"]))
+
     def update_buttons(self):
         for button,required in self.buttons:
             button.configure(state="disabled" if self.busy or required and self.workspace is None else "normal")
+        if hasattr(self,"copy_artifact_button"):
+            self.copy_artifact_button.configure(state="normal" if not self.busy and self.catalog_inputs and self.artifact_table.selected() else "disabled")
         if self.workspace is not None and not self.busy:
             for name,prev,nxt in (("events",self.event_prev,self.event_next),("findings",self.finding_prev,self.finding_next)):
                 if not self.offsets[name]:prev.configure(state="disabled")
@@ -314,7 +400,8 @@ class Desktop:
     def present_summary(self,summary,reset=False):
         self.summary=summary
         if reset:
-            for table in self.tables:table.fill([],lambda _:());self.inspect(table)
+            for table in self.tables:
+                if table is not self.artifact_table:table.fill([],lambda _:());self.inspect(table)
             self.offsets={"events":0,"findings":0};self.next_offsets={"events":None,"findings":None}
             self.event_page.set("Run a search.");self.finding_page.set("Load the findings index.")
             self.correlation_status.set("No correlation run.");self.report_path="";self.report_label.set("No report generated in this session.")

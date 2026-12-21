@@ -3,7 +3,7 @@ import sys
 import argparse
 import time
 from pathlib import Path
-from artifacthog_analysis import __version__, gui, casework, integrations, evtx, linux_replay
+from artifacthog_analysis import __version__, gui, casework, integrations, evtx, linux_replay, artifact_catalog
 from artifacthog_analysis.gui_backend import Workspace
 
 def self_test(args):
@@ -27,8 +27,14 @@ def self_test(args):
             root.update()
             time.sleep(.02)
         root.update()
-        if desktop.busy or len(desktop.tabs.tabs()) != 6 or desktop.metrics["hosts"].get() != "1":
+        if desktop.busy or len(desktop.tabs.tabs()) != 7 or desktop.metrics["hosts"].get() != "1":
             raise RuntimeError("native desktop did not initialize")
+        desktop.tabs.select(6)
+        if not desktop.artifact_table.frame.winfo_exists():raise RuntimeError("artifact browser missing")
+        catalog=artifact_catalog.load_inventory(a.evidence,a.verifier,a.sha256)
+        if not catalog["artifacts"] or not catalog["digest_compared"]:raise RuntimeError("artifact catalog failed")
+        desktop.catalog_rows=catalog["artifacts"];desktop.filter_artifacts()
+        if not desktop.artifact_table.rows:raise RuntimeError("artifact browser failed")
         desktop.tabs.select(1)
         desktop.search()
         deadline = time.monotonic() + 30
@@ -42,7 +48,7 @@ def self_test(args):
             raise RuntimeError("bilingual desktop report failed")
     finally:
         root.destroy()
-    print("Native desktop: verified import, six tabs, event query and bilingual report passed.")
+    print("Native desktop: verified import, seven tabs, event query and bilingual report passed.")
     return 0
 
 def main(argv=None):
@@ -52,7 +58,7 @@ def main(argv=None):
         return 0
     if args == ["--help"]:
         print("ArtifactHog Desktop " + __version__ + "\nRun without arguments for GUI; --db PATH opens a trusted case.\n"
-              "casework --help | integrations --help | linux-replay --help | --version")
+              "casework --help | integrations --help | linux-replay --help | catalog --help | --version")
         return 0
     # Called only by the verified EVTX parser subprocess on a temporary member.
     if args and args[0] == "--internal-evtx-worker":
@@ -65,6 +71,8 @@ def main(argv=None):
         return integrations.main(args[1:])
     if args and args[0] == "linux-replay":
         return linux_replay.main(args[1:])
+    if args and args[0] == "catalog":
+        return artifact_catalog.main(args[1:])
     return gui.main(args)
 
 if __name__ == "__main__":

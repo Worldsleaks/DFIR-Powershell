@@ -3,6 +3,8 @@ import argparse
 import collections
 import hashlib
 import json
+import io
+import os
 from pathlib import Path
 import sys
 from . import __version__
@@ -11,8 +13,8 @@ from .linux_events import auth_line, snapshot_line, candidates, RULES, MAX_LINE
 from .report import exclusive
 
 MAX_FILES=32
-MAX_FILE=16*1024**2
-MAX_TOTAL=128*1024**2
+MAX_FILE=64*1024**2
+MAX_TOTAL=256*1024**2
 MAX_EVENTS=20000
 MAX_FINDINGS=2000
 
@@ -21,34 +23,48 @@ def replay(paths):
     events=[];sources=[];seen=set();total=0;limited=False
     for raw in paths:
         path=Path(raw).absolute()
-        with open_regular(path,cap=MAX_FILE) as f:
-            data=f.read(MAX_FILE+1)
-        if len(data)>MAX_FILE:raise ValueError("external file byte limit reached")
-        total+=len(data)
-        if total>MAX_TOTAL:raise ValueError("external total byte limit reached")
-        sha=hashlib.sha256(data).hexdigest()
-        if sha in seen:raise ValueError("duplicate external input digest")
-        seen.add(sha)
-        # Stable opaque source labels, not corporate filenames or directory paths.
         ident=f"source-{len(sources)+1:03d}"
-        coverage={"source":ident,"sha256":sha,"bytes":len(data),"lines":0,"recognized":0,"unrecognized":0,
+        coverage={"source":ident,"sha256":"","bytes":0,"lines":0,"recognized":0,"unrecognized":0,
                   "unresolved":0,"oversized":0,"event_cap_omissions":0}
-        import io
-        for line_num,raw_line in enumerate(io.BytesIO(data),1):
-            coverage["lines"]+=1
-            if len(raw_line)>MAX_LINE:
-                coverage["oversized"]+=1;limited=True;continue
-            try:line=raw_line.decode("utf-8").rstrip("\r\n")
-            except UnicodeError:
-                coverage["unrecognized"]+=1;limited=True;continue
-            parsed=auth_line(line) or snapshot_line(line)
-            if not parsed:
-                coverage["unrecognized"]+=1;continue
-            coverage["recognized"]+=1
-            if parsed["timestamp"] is None:coverage["unresolved"]+=1
-            if len(events)>=MAX_EVENTS:
-                coverage["event_cap_omissions"]+=1;limited=True;continue
-            events.append({"id":f"e{len(events)+1:06d}","type":"log_event","source":{"artifact":ident,"record":line_num,"sha256":sha},**parsed})
+        digest=hashlib.sha256();first_event=len(events)
+        with open_regular(path,cap=MAX_FILE) as raw:
+            before=os.fstat(raw.fileno())
+            if total+before.st_size>MAX_TOTAL:raise ValueError("external total byte limit reached")
+            # Consume each byte exactly once. Oversized lines are drained in
+            # bounded chunks and counted as a single original physical line.
+            stream=io.BufferedReader(raw,buffer_size=65536)
+            def chunk():
+                data=stream.readline(MAX_LINE+1)
+                coverage["bytes"]+=len(data);digest.update(data)
+                if coverage["bytes"]>MAX_FILE or total+coverage["bytes"]>MAX_TOTAL:
+                    raise ValueError("external byte limit reached")
+                return data
+            while True:
+                raw_line=chunk()
+                if not raw_line:break
+                coverage["lines"]+=1
+                if len(raw_line)>MAX_LINE:
+                    coverage["oversized"]+=1;limited=True
+                    while raw_line and not raw_line.endswith(b"\n"):raw_line=chunk()
+                    continue
+                try:line=raw_line.decode("utf-8").rstrip("\r\n")
+                except UnicodeError:
+                    coverage["unrecognized"]+=1;limited=True;continue
+                parsed=auth_line(line) or snapshot_line(line)
+                if not parsed:
+                    coverage["unrecognized"]+=1;continue
+                coverage["recognized"]+=1
+                if parsed["timestamp"] is None:coverage["unresolved"]+=1
+                if len(events)>=MAX_EVENTS:
+                    coverage["event_cap_omissions"]+=1;limited=True;continue
+                events.append({"id":f"e{len(events)+1:06d}","type":"log_event","source":{"artifact":ident,"record":coverage["lines"]},**parsed})
+            after=os.fstat(raw.fileno())
+            if before.st_size!=coverage["bytes"] or before.st_size!=after.st_size or before.st_mtime_ns!=after.st_mtime_ns:
+                raise ValueError("external input changed during replay")
+        total+=coverage["bytes"];sha=digest.hexdigest()
+        if sha in seen:raise ValueError("duplicate external input digest")
+        seen.add(sha);coverage["sha256"]=sha
+        for event in events[first_event:]:event["source"]["sha256"]=sha
         sources.append(coverage)
     # Only resolved source timestamps participate in temporal rules; sort explicitly.
     events.sort(key=lambda e:(e["timestamp"] is None,e["timestamp"] or "",e["id"]))

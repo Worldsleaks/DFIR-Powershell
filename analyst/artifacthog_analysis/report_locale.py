@@ -90,6 +90,8 @@ ES={
     "Review process provenance and approved software; memfd alone does not establish maliciousness.":"Revise la procedencia del proceso y el software autorizado; memfd por sí solo no demuestra actividad maliciosa.",
     "Multiple Linux account password changes in a short interval":"Múltiples cambios de contraseñas de cuentas Linux en un intervalo breve",
     "Compare against authorized PAM rotation and recovery activity before escalation.":"Compare con la rotación PAM y la actividad de recuperación autorizadas antes de escalar.",
+    "Known mining tool name in process metadata":"Nombre de herramienta de minería conocido en metadatos de procesos",
+    "Confirm the exact executable identity and authorization; a name alone is not proof of mining or compromise.":"Confirme la identidad y autorización del ejecutable; el nombre por sí solo no prueba minería ni compromiso.",
     # Finding titles and suggested actions, keyed by known generated text.
     "Service installation recorded":"Instalación de servicio registrada",
     "Validate the service against approved change records and inspect the sealed event.":"Valide el servicio con los registros de cambios aprobados e inspeccione el evento sellado.",

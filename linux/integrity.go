@@ -49,6 +49,10 @@ func scanEvidence(root string)([]manifestRow,error){
 
 func seal(root string)([]manifestRow,error){
 	records,err:=scanEvidence(root);if err!=nil{return nil,err}
+	return sealRows(root,records)
+}
+
+func sealRows(root string,records []manifestRow)([]manifestRow,error){
 	f,err:=createPrivate(filepath.Join(root,manifestName));if err!=nil{return nil,err};defer f.Close()
 	w:=csv.NewWriter(f)
 	if err:=w.Write([]string{"Path","Bytes","SHA256"});err!=nil{return nil,err}
