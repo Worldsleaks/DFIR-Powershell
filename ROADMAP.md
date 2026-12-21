@@ -124,5 +124,5 @@ Candidates are not disk/memory images, completeness guarantees, exhaustive detec
 | 3.26.0 | Deterministic corpus, expected outcomes and new frozen validation gates |
 | 3.27.0 | Typed corroboration against distinct additional review evidence |
 
-- [ ] Stable release after validation/publication gates.
+- [x] Stable v3.27.0 published after all 22 validation/publication jobs passed (integrated 3.23.1–3.27.0, not separate tags).
 - [ ] Wider real-world corpus, alternative registry layouts, compressed checksum variants, cross-platform ESENT/XPRESS, independently authorized enterprise lab/tenant validation.
