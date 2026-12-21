@@ -97,6 +97,7 @@ class Evidence:
             elif not self.path.is_dir():
                 raise ValueError("evidence must be a ZIP or directory")
             manifest = self._read("manifest.sha256.csv", MAX_MANIFEST)
+            self.manifest_bytes = manifest
             self.manifest_digest = hashlib.sha256(manifest).hexdigest()
             if self.zip is None and self.manifest_digest != self.info["input_sha256"].lower():
                 raise ValueError("manifest changed after verification")

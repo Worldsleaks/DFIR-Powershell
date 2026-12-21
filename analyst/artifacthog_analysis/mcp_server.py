@@ -13,10 +13,10 @@ from . import __version__
 
 ID = re.compile(r"[0-9a-f]{24}\Z")
 EVENT_ID = re.compile(r"e[0-9]{6}\Z")
-TYPES = {"process","network_connection","log_event","audit_event","software_install_event"}
+TYPES = {"process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner"}
 KNOWN_OUTCOMES = {"Collected","Partial","Skipped","Failed","NoData","NotApplicable","Unavailable","Error","NotPresent"}
 FIXED_ARTIFACTS = {"System Information/Processes.csv","System Information/Active Connections.csv",
-                   "System Information/Recently Installed Software.csv","system/processes.jsonl","logs/journal.txt","network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"}
+                   "System Information/Recently Installed Software.csv","system/processes.jsonl","logs/journal.txt","network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt","network/socket-owners.jsonl"}
 MAX_CASES = 100
 
 class CaseCatalog:
@@ -94,7 +94,7 @@ class CaseCatalog:
         artifact=src["artifact"]
         # Textual identifiers, IP addresses, log messages and arbitrary path names stay local.
         return {"id":ev["id"],"timestamp":ev["timestamp"],"time_basis":ev["time_basis"],"type":ev["type"],
-                "source":{"artifact":artifact if artifact in FIXED_ARTIFACTS else "classic_log",
+                "source":{"artifact":artifact if artifact in FIXED_ARTIFACTS else "windows_event_log" if ev["type"]=="windows_event" else "classic_log",
                           "sha256":src["sha256"],"record":src["record"]},
                 "fields":{k:v for k,v in ev["fields"].items() if k in {"pid","ppid","event_id","record_id","local_port","remote_port"} and isinstance(v,int)}}
 

@@ -17,9 +17,23 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-The current source suite candidate is **3.0.0-rc.2** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+The current source suite candidate is **3.7.0-rc.1** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
 
-## 3.0.0-rc.2 — deep-scan hotfixes
+## 3.7.0-rc.1 — advanced offline DFIR
+
+| Milestone | Implemented capability |
+|---|---|
+| 3.1 | Native EVTX decoding, bounded records and allowlisted event fields |
+| 3.2 | Opt-in Linux socket inode/PID/start-tick correlation in the observed network namespace |
+| 3.3 | Offline restricted Sigma evaluator; unsupported rules explicitly reported |
+| 3.4 | Exact IP enrichment from local MISP JSON exports |
+| 3.5 | Independently verified, analyst-confirmed same-host acquisition comparison |
+| 3.6 | Native age X25519 ZIP encryption and detached Ed25519 manifest signatures |
+| 3.7 | Timesketch CSV/JSONL and Elastic ECS-compatible NDJSON subset, with provenance and checksums |
+
+See [advanced workflows](analyst/README.md#advanced-workflows-37) for installation, commands, supported subsets and limitations. All analysis remains offline; no evidence or indicators are sent to external services.
+
+## Previous reliability improvements (3.0.0-rc.2)
 
 - Fail-closed analysis on reread integrity errors; status CSV validation against v1 metadata and manifest.
 - Invariant Windows UTC timestamps, architecture-aware Linux socket decoding, and improved temporal PID checks.
@@ -36,7 +50,7 @@ Both collectors provide [Quick, Standard and Deep profiles](profiles/README.md) 
 | | Windows | Linux |
 |---|---|---|
 | **Collector** | [ArtifactHog.ps1](windows/ArtifactHog.ps1) | [ArtifactHog Linux](linux/) |
-| **Current version** | `2.4.0-rc.2` | `2.4.0-rc.1` |
+| **Current version** | `2.4.0-rc.2` | `2.5.0-rc.1` |
 | **Runtime** | Windows PowerShell 5.1 / PowerShell 7.x | Static Go ELF; no runtime installation |
 | **Distribution** | [Windows script and checksum](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml) | [Linux binaries and checksums](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) |
 | **Documentation** | [Windows guide](windows/README.md) | [Linux guide](linux/README.md) |
@@ -84,7 +98,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.0.0-rc.2) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.7.0-rc.1) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst
@@ -96,7 +110,7 @@ python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/art
 - **Reports:** offline HTML, full JSON, event CSV and correlation CSV with final SHA-256 inventory; new output directory only.
 - **MCP:** optional official Python SDK; local stdio, explicit consent to model access, fixed authorized case root and verifier, redacted read-only tools with pagination and case-digest binding per session. See the [MCP configuration guide](analyst/README.md#mcp-server-300-candidate). A client may send results to a remote model; obtain approval and use protected offline copies.
 
-The analyst supports selected process, Windows TCP and MSI records, Linux TCP/UDP IPv4/IPv6 socket snapshots, journal and unambiguous classic/audit timestamps. Native EVTX and browser databases, Linux socket-to-PID ownership, ambiguous syslog timestamps and exhaustive incident attribution are not yet decoded. Candidate associations do not establish compromise or attribution. A changed or unreadable sealed artifact stops analysis; parsing limits and malformed records are explicitly disclosed.
+The analyst supports selected process, Windows TCP and MSI records, Linux TCP/UDP IPv4/IPv6 socket snapshots, journal and unambiguous classic/audit timestamps. Native EVTX and opt-in same-namespace Linux socket ownership are now supported within documented limits. Browser databases, ambiguous syslog timestamps and exhaustive incident attribution are not decoded. Candidate associations do not establish compromise or attribution. A changed or unreadable sealed artifact stops analysis; parsing limits and malformed records are explicitly disclosed.
 
 ## Artifact coverage
 

@@ -18,12 +18,12 @@ import (
 	"time"
 )
 
-const version = "2.4.0-rc.1"
+const version = "2.5.0-rc.1"
 const mib int64 = 1024 * 1024
 
 type config struct {
 	Output, CaseID, Profile string
-	SkipArchive, SkipLogs, CommandLines bool
+	SkipArchive, SkipLogs, CommandLines, SocketOwners bool
 	MaxArtifact, MaxTotal, LogTail int64
 	Timeout, MaxDuration time.Duration
 	LogHours, JournalLines, MaxProcesses int
@@ -39,6 +39,7 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	f.DurationVar(&c.MaxDuration,"max-duration",10*time.Minute,"collection time budget; sealing is excluded")
 	f.BoolVar(&c.SkipArchive, "skip-archive", false, "retain sealed directory without ZIP")
 	f.BoolVar(&c.SkipLogs, "skip-logs", false, "skip journal, classic logs and kernel log")
+	f.BoolVar(&c.SocketOwners, "include-socket-owners", false, "opt in to bounded same-namespace socket inode/PID snapshots (no file contents)")
 	f.BoolVar(&c.CommandLines, "include-command-lines", false, "opt in to process command lines (may expose sensitive arguments)")
 	a := f.Int("max-artifact-mib", 16, "maximum bytes per collector in MiB")
 	t := f.Int("max-total-mib", 256, "maximum collected data in MiB (metadata/archive overhead excluded)")
@@ -192,7 +193,7 @@ func run(parent context.Context,cfg config) (int, error) {
 			"LogTailBytes": cfg.LogTail, "CollectionDuration":cfg.MaxDuration.String(), "CommandTimeout": cfg.Timeout.String(), "LogHours": cfg.LogHours,
 			"JournalLines": cfg.JournalLines, "MaxProcesses": cfg.MaxProcesses},
 		"Options": map[string]bool{"SkipLogs":cfg.SkipLogs, "SkipArchive":cfg.SkipArchive,
-			"IncludeCommandLines":cfg.CommandLines},
+			"IncludeCommandLines":cfg.CommandLines,"IncludeSocketOwners":cfg.SocketOwners},
 		"ScopeNote": "Live acquisition in the current PID, mount, user and network namespaces; no host-namespace entry.",
 	}
 	if err := writeJSON(filepath.Join(root,"acquisition.json"), meta); err != nil { return 1, err }

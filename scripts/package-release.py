@@ -73,7 +73,7 @@ def generate_sbom(dest, tag, commit, records):
             "component": {"type": "application", "bom-ref": "suite", "name": "ArtifactHog", "version": tag[1:]},
             "properties": [
                 {"name": "artifacthog:source-commit", "value": commit},
-                {"name": "artifacthog:scope", "value": "released files and embedded Go module/toolchain metadata; standard library grouped; external OS/PowerShell/Python runtime and optional MCP dependencies excluded"},
+                {"name": "artifacthog:scope", "value": "released files and embedded Go module/toolchain metadata; standard library grouped; external OS/PowerShell/Python runtime and optional Python analysis/MCP dependencies excluded"},
             ],
         },
         "components": components,

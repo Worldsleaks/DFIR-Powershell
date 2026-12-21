@@ -36,6 +36,10 @@ def num(value):
     except (TypeError, ValueError, OverflowError):
         return None
 
+def uint64(value):
+    v = str(value)
+    return v if re.fullmatch(r"0|[1-9][0-9]{0,19}",v) and int(v)<2**64 else None
+
 def addr(value):
     try:
         return str(ipaddress.ip_address(value))
@@ -107,7 +111,7 @@ def build_timeline(evidence):
         for i, row in source_rows(data):
             pid = num(row.get("ProcessId"))
             if pid is not None:
-                add(name,i,"process",timestamp(row.get("CreationDate")),{"pid":pid,"ppid":num(row.get("ParentProcessId")),"name":clean(row.get("Name"))})
+                add(name,i,"process",timestamp(row.get("CreationDate")),{"pid":pid,"ppid":num(row.get("ParentProcessId")),"name":clean(row.get("Name")),"image":clean(row.get("ExecutablePath"),256)})
 
     def linux_process(name,data):
         omitted=0
@@ -120,7 +124,7 @@ def build_timeline(evidence):
                 omitted+=1
                 continue
             # /proc start ticks alone cannot establish UTC without clock tick frequency.
-            add(name,i,"process",None,{"pid":num(row["pid"]),"ppid":num(row.get("ppid")),"name":clean(row.get("name"))})
+            add(name,i,"process",None,{"pid":num(row["pid"]),"ppid":num(row.get("ppid")),"name":clean(row.get("name")),"image":clean(row.get("executable"),256),"start_ticks":uint64(row.get("start_ticks_since_boot"))})
         if omitted:
             warnings.append({"artifact":name,"reason":f"{omitted} invalid process records omitted"})
 
@@ -161,6 +165,10 @@ def build_timeline(evidence):
         if omitted:
             warnings.append({"artifact":name,"reason":f"{omitted} lines without unambiguous UTC timestamps omitted"})
 
+    scope=evidence.meta.get("ObservedScope")
+    namespace=scope.get("net") if isinstance(scope,dict) else None
+    if not isinstance(namespace,str) or not re.fullmatch(r"net:\[[0-9]{1,20}\]",namespace): namespace=None
+
     def linux_socket(name,data):
         arch=evidence.meta.get("Architecture")
         byteorder={"amd64":"little","arm64":"little","ppc64le":"little","s390x":"big"}.get(arch)
@@ -188,10 +196,34 @@ def build_timeline(evidence):
             # Snapshot from this acquisition's network namespace. No PID inferred.
             add(name,i,"network_connection",None,{"protocol":protocol,"address_family":"IPv6" if width==32 else "IPv4",
                 "local_address":local,"local_port":lp,"remote_address":remote,"remote_port":rp,
-                "state_code":state,"pid":None})
+                "state_code":state,"pid":None,"inode":uint64(parts[9].decode("ascii",errors="replace")) if len(parts)>9 else None,"net_namespace":namespace})
         if omitted:
             warnings.append({"artifact":name,"reason":f"{omitted} malformed socket rows omitted"})
 
+    def socket_owners(name,data):
+        for i,line in enumerate(io.BytesIO(data),1):
+            try:
+                row=json.loads(line)
+                if not isinstance(row,dict): raise ValueError()
+                pid=num(row.get("pid")); inode=uint64(row.get("inode")); start=uint64(row.get("start_ticks_since_boot"))
+                if not pid or not inode or inode=="0" or start is None or not namespace or row.get("net_namespace")!=namespace:
+                    raise ValueError()
+                add(name,i,"socket_owner",None,{"pid":pid,"inode":inode,"start_ticks":start,"net_namespace":namespace})
+            except AnalysisLimitError:
+                raise
+            except (ValueError,UnicodeError,RecursionError):
+                warnings.append({"artifact":name,"reason":"invalid or different namespace socket owner omitted"})
+                if len(warnings)>100: raise AnalysisLimitError("warning limit")
+    def windows_events(name,data):
+        from .evtx import decode_bytes
+        decoded=decode_bytes(data)
+        omitted=decoded["omitted"]
+        for record in decoded["records"]:
+            ts=timestamp(record["timestamp"])
+            if not ts: omitted+=1; continue
+            add(name,record["record"],"windows_event",ts,record["fields"])
+        if omitted or decoded["limited"]:
+            warnings.append({"artifact":name,"reason":"EVTX has omitted records or reached decoder limit"})
     parse("System Information/Processes.csv",win_process)
     parse("System Information/Active Connections.csv",win_connection)
     parse("System Information/Recently Installed Software.csv",win_install)
@@ -203,6 +235,13 @@ def build_timeline(evidence):
     for name in ("network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"):
         parse(name,linux_socket)
 
+    parse("network/socket-owners.jsonl",socket_owners)
+    evtx_names=sorted(n for n in evidence.manifest if n.startswith("Event Viewer/") and n.count("/")==1 and n.lower().endswith(".evtx"))
+    for name in evtx_names[:12]:
+        parse(name,windows_events)
+    if len(evtx_names)>12:
+        limited=True
+        warnings.append({"reason":"EVTX channel cap reached"})
     pids=collections.defaultdict(list)
     for ev in events:
         if ev["type"]=="process":
@@ -224,8 +263,33 @@ def build_timeline(evidence):
             correlations.append({"from":ev["id"],"to":matched[0]["id"],
                 "type":"observed_parent_pid" if ev["type"]=="process" else "observed_owning_pid",
                 "confidence":"candidate_same_acquisition", "limitation":"PID reuse and collection timing may affect association"})
+    owners=collections.defaultdict(list)
+    for ev in events:
+        if ev["type"]=="socket_owner":
+            f=ev["fields"]; owners[(f["net_namespace"],f["inode"])].append(ev)
+    def link(a,b,kind):
+        nonlocal limited
+        if len(correlations)>=MAX_CORRELATIONS:
+            limited=True
+            return False
+        correlations.append({"from":a["id"],"to":b["id"],"type":kind,
+            "confidence":"candidate_same_acquisition","limitation":"Non-atomic same-namespace snapshot; inode or PID reuse may affect association"})
+        return True
+    for ev in events:
+        f=ev["fields"]
+        if ev["type"]=="network_connection" and f.get("net_namespace") and f.get("inode") not in (None,"0"):
+            for owner in owners[(f["net_namespace"],f["inode"])]:
+                if not link(ev,owner,"observed_socket_inode"): break
+        if ev["type"]=="socket_owner":
+            matches=pids.get(f["pid"],[])
+            if len(matches)==1 and matches[0]["fields"].get("start_ticks")==f["start_ticks"]:
+                link(ev,matches[0],"observed_pid_start_ticks")
+        if len(correlations)>=MAX_CORRELATIONS:
+            limited=True
+            warnings.append({"reason":"correlation cap reached"})
+            break
     events.sort(key=lambda e:(e["timestamp"],e["id"]))
-    warnings.append({"reason":"Native EVTX, browser databases, timezone-ambiguous classic logs and Linux socket ownership are not decoded. No absence-of-compromise inference."})
+    warnings.append({"reason":"Browser databases and timezone-ambiguous classic logs are not decoded; EVTX and socket ownership are bounded subsets. No absence-of-compromise inference."})
     return {"schema":"artifacthog.timeline/1","analysis_version":__version__,"analysis_limited":limited,"coverage":coverage,"platform":evidence.info["platform"],"evidence_sha256":evidence.info["input_sha256"],
             "manifest_sha256":evidence.manifest_digest,"collection_status":evidence.meta.get("Status"),
             "digest_compared":bool(evidence.info.get("digest_compared")),"status_validated":evidence.info.get("status_validated") is True,"outcomes":dict(counts),

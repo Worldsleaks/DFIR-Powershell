@@ -15,11 +15,23 @@ The source suite is a release candidate, not an enterprise certification. Each m
 
 Integrity fail-closed, v1 status validation, UTC timestamps, Linux socket snapshots, bounded MCP pagination and report checksums.
 
+## 3.1–3.7 (integrated 3.7.0-rc.1)
+
+| Milestone | Delivered scope |
+|---|---|
+| 3.1 | Bounded native EVTX parser |
+| 3.2 | Opt-in Linux socket owner correlation |
+| 3.3 | Restricted offline Sigma evaluator |
+| 3.4 | Offline MISP JSON IP enrichment |
+| 3.5 | Verified same-host acquisition comparison |
+| 3.6 | age encryption and detached Ed25519 manifest signatures |
+| 3.7 | Timesketch CSV/JSONL and ECS subset NDJSON |
+
 ## Next steps
 
-- Native EVTX decoding, Linux socket-to-process attribution with observed-time constraints (snapshot endpoints already normalized), journal structured records, optional trusted timezone policy.
+- Broader native EVTX test corpus, structured journal records, optional trusted timezone policy, richer Sigma mapping, opt-in authenticated MISP API adapter, and live import validation against deployed DFIR platforms.
 - Representative enterprise lab validation: Windows Server/MDE, systemd/auditd, container scope, restricted users, legacy kernels and native non-amd64 CPUs.
 - Independent forensic validation and documented custody procedures, privacy review, reproducibility, dependency lockfiles and security assessment.
 - Expand correlation beyond PID observations only after adding validated identity and time semantics.
 
-Candidates are not disk/memory images, completeness guarantees, incident detection engines, or production certifications.
+Candidates are not disk/memory images, completeness guarantees, exhaustive detection engines, or production certifications.

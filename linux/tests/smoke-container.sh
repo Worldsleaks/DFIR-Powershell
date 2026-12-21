@@ -13,7 +13,7 @@ set +e
 docker run --rm --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --pids-limit 128 --memory 256m \
   --user 65534:65534 -v "$binary:/artifacthog:ro" -v "$out:/evidence:rw" \
-  "$image" /artifacthog --out /evidence --case-id CI-SYNTHETIC --skip-logs \
+  "$image" /artifacthog --out /evidence --case-id CI-SYNTHETIC --skip-logs --include-socket-owners \
   --max-artifact-mib 2 --max-total-mib 32 --timeout 5s
 rc=$?
 set -e
@@ -39,6 +39,7 @@ assert meta["Platform"] == "Linux"
 assert meta["EvidenceSchemaVersion"] == "1.0.0"
 assert meta["CaseId"] == "CI-SYNTHETIC"
 assert meta["EffectiveUID"] == 65534
+assert meta["Options"]["IncludeSocketOwners"]
 assert meta["Options"]["SkipLogs"] and not meta["Options"]["IncludeCommandLines"]
 manifest = list(csv.DictReader((root / "manifest.sha256.csv").open()))
 assert manifest
@@ -52,6 +53,7 @@ for entry in manifest:
 processes = [json.loads(line) for line in (root / "system/processes.jsonl").read_text().splitlines()]
 assert processes and all("pid" in p and "command_line" not in p for p in processes)
 statuses = list(csv.DictReader((root / "acquisition-status.csv").open()))
+assert any(r["Artifact"] == "network/socket-owners.jsonl" for r in statuses)
 assert statuses and any(r["Status"] == "Collected" for r in statuses)
 assert any(r["Artifact"] == "logs/journal.txt" and r["Status"] == "Skipped" for r in statuses)
 archive = pathlib.Path(str(root) + ".zip")
