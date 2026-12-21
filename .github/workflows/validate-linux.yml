@@ -10,7 +10,7 @@ jobs:
       run:
         working-directory: linux
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5, Node.js 24
         with:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6, Node.js 24
@@ -67,7 +67,7 @@ jobs:
             image: opensuse/leap:15.6
     name: Container smoke - ${{ matrix.name }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5, Node.js 24
         with:
           persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7, Node.js 24
