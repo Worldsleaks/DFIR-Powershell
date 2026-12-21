@@ -76,7 +76,7 @@ jobs:
         run: python scripts/package-analyst.py analyst analyst-dist
       - name: Check distribution
         run: (cd analyst-dist && sha256sum -c SHA256SUMS)
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v6, Node.js 24
         with:
           name: artifacthog-analyst
           path: analyst-dist/
