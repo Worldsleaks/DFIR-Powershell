@@ -1,6 +1,6 @@
-# ArtifactHog Analyst — 3.7.0-rc.1
+# ArtifactHog Analyst — 3.11.0-rc.1
 
-Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. No collection, remote access, archive extraction, shell execution from evidence or automatic uploads.
+Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
 
 From this directory:
 
@@ -110,7 +110,7 @@ to temporary storage and reports.
 |---|---|
 | 3.1 | Timeline automatically decodes sealed `Event Viewer/*.evtx` with python-evtx; 12 files, 2,000 records/file, 15 seconds/file, existing byte/event limits. Allowlisted System and EventData fields only; unsupported records are marked limited. |
 | 3.2 | Read opt-in Linux socket owner JSONL, match network namespace + inode and PID + start ticks. No definitive PID assignment or cross-namespace association. |
-| 3.3 | Local Sigma YAML files: explicit Windows/Linux logsource, named selections, mapping AND/list OR, exact/wildcard and literal contains/startswith/endswith/all, boolean and/or/not/parentheses. No regex, aggregation, keywords, arbitrary fields, aliases or full Sigma specification. Windows process creation uses genuine Security 4688/Sysmon 1 events, not snapshots. Network category includes observation snapshots. |
+| 3.3 | Local Sigma YAML files: explicit Windows/Linux logsource, named selections, mapping AND/list OR, exact/wildcard and literal contains/startswith/endswith/all, boolean and/or/not/parentheses. No regex, aggregation, keywords, arbitrary fields, aliases or full Sigma specification. See the expanded 3.9 subset below. Windows process creation uses genuine Security 4688/Sysmon 1 events, not snapshots. Network category includes observation snapshots. |
 | 3.4 | MISP JSON Event/Attribute exports, exact ip-src/ip-dst matching against observed local/remote IPs. No API/network access, no domain/hash intelligence and no source/destination direction inference. |
 | 3.5 | Compare independently verified manifests and process/network observation counts. Explicit same-host confirmation and matching reported hostname/platform required. No claim of authenticated machine identity or installation/deletion. |
 | 3.6 | Native age X25519 recipient encryption of verified ZIPs, validated decryption and detached Ed25519 signatures of exact manifest bytes. Keys operator-managed. |
@@ -168,3 +168,156 @@ timestamp authority, certificate chain or signature of the ZIP transport bytes.
 Keep the external archive digest and custody records separately. The MCP remains
 redacted, read-only and local stdio; no encryption, signing, network or export
 tools are registered.
+
+## Expanded Sigma and ATT&CK (3.9)
+
+The original `advanced sigma` command now supports:
+
+- `1 of selection_*`, `all of selection_*`, `1 of them`, `all of them` (underscore-prefixed selectors excluded from `them`), parentheses, and up to five condition strings interpreted as OR.
+- `contains`, `startswith`, `endswith`, `all`, `cased`, `cidr`, integer `gt/gte/lt/lte` and `fieldref` on mapped fields; literal bracket and escaped wildcard matching. No arbitrary regex, keyword-only detections, `exists`/null tests, binary modifiers, correlation rules or aggregation.
+- Sysmon process creation/termination, file creation/deletion, Windows Security logon events 4624/4625, explicit PowerShell and Task Scheduler channels, and snapshots. No fabricated Linux process-creation events.
+- Rule UUID, severity level, SHA-256 of exact rule bytes, and declared `attack.tXXXX[.YYY]` and recognized tactic tags. ATT&CK counts are **rule-event match counts**, not unique incidents or independently validated tactics. No inferred attacker attribution.
+
+Directional fields `SourceIp`, `DestinationIp`, `SourcePort`, `DestinationPort` are only populated when explicitly available in EVTX. Use ArtifactHog snapshot fields `LocalAddress`, `RemoteAddress`, `LocalPort`, `RemotePort` for local/remote socket observations. These roles are not equivalent. The same rule may require separate mappings for other SIEMs. Unsupported rules are explicitly returned; no-match and partial results do not prove absence.
+
+```yaml
+title: Synthetic monitored network range
+id: 12345678-1234-1234-1234-123456789abc
+level: medium
+tags:
+  - attack.command_and_control
+  - attack.t1071.001
+logsource:
+  product: linux
+  category: network_connection
+detection:
+  selection_range:
+    RemoteAddress|cidr: 192.0.2.0/24
+  selection_port:
+    RemotePort|gte: 443
+  condition: all of selection_*
+```
+
+These rule tags are illustrative, not assertions about the reserved test IP range.
+
+## Authenticated integrations (3.8 and 3.11)
+
+Run on the protected analyst workstation, not the acquired endpoint. Core
+analysis and the MCP remain offline. The integrations CLI uses the Python
+standard library and verified TLS; it neither uploads files nor writes to
+remote cases, rule sets, intelligence collections or detections. API schema
+and authorization/error handling are tested using synthetic mocked responses,
+not live customer subscriptions. Obtain explicit organizational approval first.
+
+### Stage 1 — plan locally
+
+```bash
+python -m artifacthog_analysis.integrations plan --evidence /cases/case.zip \
+  --verifier /trusted/verify --sha256 EXPECTED_SHA256 --output /analysis/ioc-plan.json
+```
+
+This does not call any service. It proposes up to 1,000 distinct eligible
+observed IPs with counts and up to 20 evidence references per IP, including
+source-record hashes. Review the plan; select **only** authorized indicators
+for a specific service. `--allow-private-ip` is available for authorized
+organizational MISP/SecOps usage, never for GTI. The optional
+`--evidence ... --verifier ... --sha256 ...` flags on live commands independently
+verify the case and attach matching local IP references without transmitting
+the case digest, artifact paths, process names or evidence data.
+
+Use repeated `--indicator ip:VALUE`, `domain:VALUE`, or `sha256:VALUE` (up to 10)
+or an operator-reviewed UTF-8 `--indicator-file /secure/approved.txt` containing
+one typed indicator per line. The file is not an evidence manifest or plan
+JSON. Only IP indicators can be linked automatically to the timeline;
+domains and file hashes must be explicitly supplied by the operator.
+Never look up a manifest or evidence ZIP digest as if it were a malware hash.
+Prefer a protected indicator selection file over shell history.
+
+### Stage 2 — authenticated MISP (3.8)
+
+Provision a restricted, read-only MISP API key in
+`ARTIFACTHOG_MISP_API_KEY` via your approved secret manager or shell environment;
+do not commit secrets. Use your trusted HTTPS instance base URL (optionally a
+simple application subpath). Example placeholders:
+
+```bash
+python -m artifacthog_analysis.integrations misp --misp-url https://misp.example.org \
+  --indicator-file /secure/approved.txt --allow-network --approve-indicators \
+  --output /analysis/misp-live.json
+```
+
+The documented `POST /attributes/restSearch` is a read-only query; it matches
+IP source/destination, domain/hostname or SHA-256 attribute types exactly and
+excludes deleted attributes. First 100 rows per type/indicator; reached
+limits are partial. No modification, publication or synchronization.
+The offline `advanced misp` command remains independent.
+
+### Stage 3 — Google SecOps Chronicle v1 (3.11)
+
+Configure the Google Cloud project, region and SecOps instance UUID.
+Use a short-lived OAuth2 token from an approved identity with the
+`chronicle.events.udmSearch` permission. Supply it securely through
+`ARTIFACTHOG_SECOPS_TOKEN` (e.g. from authorized gcloud/impersonation).
+No service-account JSON is required or consumed by ArtifactHog.
+
+```bash
+python -m artifacthog_analysis.integrations secops --project YOUR_PROJECT \
+  --region eu --instance YOUR_INSTANCE_UUID --indicator-file /secure/approved-ips.txt \
+  --start 2026-01-01T00:00:00Z --end 2026-01-02T00:00:00Z --limit 200 \
+  --allow-network --approve-indicators --output /analysis/secops.json
+```
+
+The command constructs a Chronicle `v1/...:udmSearch` YARA-L 2.0 query only
+from validated IP literals in principal, target and src roles. Explicit
+inclusive/exclusive UTC interval, maximum seven days, at most 500 returned
+events. Returned events are rechecked for exact approved IPs and time
+range; output includes only event timestamp/type/ID, product and matched
+indicator/role. No raw UDM, usernames, unrelated IPs, ingestion, SOAR
+changes or arbitrary query execution. Partial results are flagged
+(`moreDataAvailable`, limits or omitted records).
+
+### Stage 4 — VirusTotal / Google Threat Intelligence (Mandiant)
+
+Use the current Google TI API v3, shared with VirusTotal. The API migration
+guide identifies this as the successor to Mandiant Advantage Threat
+Intelligence v4. Put the approved key in `ARTIFACTHOG_GTI_API_KEY`.
+**GTI/VT warns that queried indicators may enter shared datasets**; never
+look up confidential, internal, personal or sensitive investigation
+indicators. Public addressing alone does not establish shareability.
+
+```bash
+python -m artifacthog_analysis.integrations gti --indicator-file /secure/approved-public.txt \
+  --allow-network --approve-indicators --acknowledge-shared-dataset \
+  --include-gti-context --output /analysis/gti.json
+```
+
+GET-only IP/domain/SHA-256 reports, no submissions, scans, downloads, URLs,
+file contents or private IPs. The `x-tool: ArtifactHog` header requests
+GTI assessment where available. Optional `--include-gti-context` requests
+at most 20 associations per indicator (campaigns, reports, threat actors,
+malware and related objects where entitled), preserves provider-declared
+origin, and marks only origin "Google Threat Intelligence" as curated.
+This is not independent attribution. Ordinary VT keys may lack GTI
+scores/context; a 404 is not a benign verdict and a 403 is not a negative hit.
+Mandiant legacy API credentials are not consumed.
+
+### Operational limits and API references
+
+All live commands require both `--allow-network` and
+`--approve-indicators`; GTI also requires its separate shared-dataset
+acknowledgment. Credentials never appear in the report or request URLs.
+Direct HTTPS only, default certificate verification and system trust,
+no redirects, implicit proxies, remote next-links or retries.
+Max 2 MiB response per request, 15-second I/O timeout and bounded read
+window; stop on authentication, quota or transport/server failure. Response
+SHA-256 hashes identify bytes received; raw responses are not retained.
+Outputs are new files with source references, query outcomes and UTC run
+timestamps. Exit 2 indicates partial results; exit 1 indicates an operation
+failure. Test permissions, provider entitlements, routing and response
+coverage in a staging tenant before operational use.
+
+- [MISP OpenAPI](https://www.misp-project.org/openapi/)
+- [Sigma rule specification](https://sigmahq.io/sigma-specification/specification/sigma-rules-specification.html)
+- [Chronicle v1 UDM search](https://docs.cloud.google.com/chronicle/docs/reference/rest/v1/projects.locations.instances/udmSearch)
+- [GTI IP lookup and sharing warning](https://gtidocs.virustotal.com/reference/ip-info)
+- [Mandiant Advantage API migration](https://gtidocs.virustotal.com/docs/mati-api-migration-guide)

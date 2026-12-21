@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.11.0-rc.1 (integrated source candidate)
+
+- 3.8: Authenticated MISP attribute REST search, exact typed matches and response hashes.
+- 3.9: Quantified Sigma selections, condition lists, CIDR, numeric comparisons, field references, case-sensitive matching, expanded local logsource mapping and rule-declared ATT&CK summaries with rule hashes. Preserve explicit source/destination vs local/remote semantics.
+- 3.11: Chronicle v1 regional UDM searches for approved IP pivots; VirusTotal/Google Threat Intelligence v3 reputation and optional curated associations (Mandiant migration path).
+- Explicit operator approval, bounded JSON, HTTPS, no redirects/proxy inheritance, no automatic submissions or credential logging. Separate offline indicator plan, local source linkage, and redacted results.
+- Synthetic API contract, privacy and error-path tests; no live tenant/API verification. 3.10 case management deferred.
+
 ## 3.7.0-rc.1 (integrated source candidate)
 
 - 3.1: Bounded native EVTX decoder with allowlisted fields and source record provenance.

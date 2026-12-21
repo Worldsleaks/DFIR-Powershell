@@ -17,7 +17,7 @@ on:
       tag:
         description: 'Release candidate tag (vX.Y.Z-rc.N)'
         required: true
-        default: 'v3.7.0-rc.1'
+        default: 'v3.11.0-rc.1'
         type: string
 permissions:
   contents: read

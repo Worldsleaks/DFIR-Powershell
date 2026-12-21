@@ -27,9 +27,18 @@ Integrity fail-closed, v1 status validation, UTC timestamps, Linux socket snapsh
 | 3.6 | age encryption and detached Ed25519 manifest signatures |
 | 3.7 | Timesketch CSV/JSONL and ECS subset NDJSON |
 
+## 3.8, 3.9 and 3.11 (integrated 3.11.0-rc.1)
+
+| Milestone | Delivered scope |
+|---|---|
+| 3.8 | Authenticated MISP exact indicator lookup |
+| 3.9 | Expanded Sigma subset and ATT&CK tag summaries |
+| 3.11 | Google SecOps UDM and VirusTotal/GTI/Mandiant enrichment pivots |
+
 ## Next steps
 
-- Broader native EVTX test corpus, structured journal records, optional trusted timezone policy, richer Sigma mapping, opt-in authenticated MISP API adapter, and live import validation against deployed DFIR platforms.
+- Broader native EVTX test corpus, structured journal records, optional trusted timezone policy, richer Sigma mapping and live import validation against deployed DFIR platforms.
+- 3.10: SQLite-backed case management (deferred). Validate MISP, GTI and Google SecOps integrations with authorized staging tenants, supported account entitlements and representative schemas. Expand validated connectors only as needed.
 - Representative enterprise lab validation: Windows Server/MDE, systemd/auditd, container scope, restricted users, legacy kernels and native non-amd64 CPUs.
 - Independent forensic validation and documented custody procedures, privacy review, reproducibility, dependency lockfiles and security assessment.
 - Expand correlation beyond PID observations only after adding validated identity and time semantics.

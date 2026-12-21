@@ -17,7 +17,19 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-The current source suite candidate is **3.7.0-rc.1** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+The current source suite candidate is **3.11.0-rc.1** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+
+## 3.11.0-rc.1 — threat intelligence and SOC pivots
+
+| Milestone | Implemented capability |
+|---|---|
+| 3.8 | Authenticated read-only MISP attribute search for manually approved IP, domain and SHA-256 indicators |
+| 3.9 | Expanded offline Sigma conditions/modifiers, rule SHA-256 and rule-declared MITRE ATT&CK technique/tactic summaries |
+| 3.11 | Google SecOps regional Chronicle v1 UDM IP pivots; VirusTotal/Google Threat Intelligence API v3 reputation and optional Mandiant-curated context |
+
+The analyst first creates a **local indicator plan**, then an operator can approve up to ten indicators for selected authenticated, bounded lookups. A separate opt-in CLI does not upload evidence or execute remote changes. GTI/VT lookups may populate shared provider datasets: only non-sensitive, approved indicators are eligible, with a specific acknowledgement. The [integration guide](analyst/README.md#authenticated-integrations-38-and-311) covers setup, commands, privacy and limitations. No live tenant validation has been performed; CI uses mocked API responses.
+
+The 3.10 SQLite case-management milestone is intentionally deferred.
 
 ## 3.7.0-rc.1 — advanced offline DFIR
 
@@ -31,7 +43,7 @@ The current source suite candidate is **3.7.0-rc.1** (see [changelog](CHANGELOG.
 | 3.6 | Native age X25519 ZIP encryption and detached Ed25519 manifest signatures |
 | 3.7 | Timesketch CSV/JSONL and Elastic ECS-compatible NDJSON subset, with provenance and checksums |
 
-See [advanced workflows](analyst/README.md#advanced-workflows-37) for installation, commands, supported subsets and limitations. All analysis remains offline; no evidence or indicators are sent to external services.
+See [advanced workflows](analyst/README.md#advanced-workflows-37) for installation, commands, supported subsets and limitations. The original analysis commands remain offline; authenticated integrations are separate and strictly opt-in.
 
 ## Previous reliability improvements (3.0.0-rc.2)
 
@@ -98,7 +110,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.7.0-rc.1) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.11.0-rc.1) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst
@@ -108,6 +120,7 @@ python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/art
 
 - **Timeline:** UTC normalization, original or observed timestamp basis, artifact SHA-256 and source record; candidate PID parent/connection links with temporal conflict rejection, and explicit parser coverage.
 - **Reports:** offline HTML, full JSON, event CSV and correlation CSV with final SHA-256 inventory; new output directory only.
+- **Threat intelligence and SIEM:** local indicator planning, authenticated MISP, Google SecOps UDM and GTI/VT lookup CLI; expanded Sigma with ATT&CK tags.
 - **MCP:** optional official Python SDK; local stdio, explicit consent to model access, fixed authorized case root and verifier, redacted read-only tools with pagination and case-digest binding per session. See the [MCP configuration guide](analyst/README.md#mcp-server-300-candidate). A client may send results to a remote model; obtain approval and use protected offline copies.
 
 The analyst supports selected process, Windows TCP and MSI records, Linux TCP/UDP IPv4/IPv6 socket snapshots, journal and unambiguous classic/audit timestamps. Native EVTX and opt-in same-namespace Linux socket ownership are now supported within documented limits. Browser databases, ambiguous syslog timestamps and exhaustive incident attribution are not decoded. Candidate associations do not establish compromise or attribution. A changed or unreadable sealed artifact stops analysis; parsing limits and malformed records are explicitly disclosed.
@@ -153,7 +166,7 @@ Hashes support integrity checks, not signatures or a complete chain of custody. 
 
 ```text
 ArtifactHog/
-├── analyst/                 # Offline timeline, reporting and MCP server
+├── analyst/                 # Offline analysis, opt-in SOC integrations and MCP server
 ├── profiles/                # Shared acquisition policy
 ├── verify/                  # Independent offline verifier
 ├── schemas/                 # Versioned evidence contract
