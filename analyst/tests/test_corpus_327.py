@@ -77,9 +77,10 @@ class CorpusTests(unittest.TestCase):
         jet=win.Jet();H,U,I,P,W=win.H,win.U,win.I,win.P,win.W
         work=self.root/"jet";work.mkdir();path=work/"test.edb"
         instance=H();ses=H();db=U()
+        jet.page_size(8192)
         jet.call("JetCreateInstanceW",[C.POINTER(H),W],C.byref(instance),"Corpus-"+self.root.name)
         try:
-            for k,v,t in ((0,0,str(work)+os.sep),(1,0,str(work/"temp.edb")),(2,0,str(work)+os.sep),(34,0,"off"),(64,8192,None)):
+            for k,v,t in ((0,0,str(work)+os.sep),(1,0,str(work/"temp.edb")),(2,0,str(work)+os.sep),(34,0,"off")):
                 jet.call("JetSetSystemParameterW",[C.POINTER(H),H,U,H,W],C.byref(instance),0,k,v,t)
             jet.call("JetInit",[C.POINTER(H)],C.byref(instance))
             jet.call("JetBeginSessionW",[H,C.POINTER(H),W,W],instance,C.byref(ses),None,None)

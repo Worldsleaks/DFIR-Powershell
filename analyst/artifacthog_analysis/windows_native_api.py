@@ -11,6 +11,9 @@ from pathlib import Path
 import shutil
 import struct
 import tempfile
+import threading
+
+JET_LOCK=threading.Lock()
 
 MAX_PF=16*1024**2
 MAX_ROWS=200000
@@ -53,6 +56,13 @@ class Jet:
         status=fn(*values)
         if status!=0 and status not in allowed:raise ValueError(f"{name} status {status}")
         return status
+    def page_size(self,page):
+        # DatabasePageSize is a global engine setting and must precede instance creation.
+        status=self.call("JetSetSystemParameterW",[C.POINTER(H),H,U,H,W],None,0,64,page,None,allowed=(-1030,))
+        if status:
+            actual=H()
+            self.call("JetGetSystemParameterW",[H,H,U,C.POINTER(H),P,U],0,0,64,C.byref(actual),None,0)
+            if actual.value!=page:raise ValueError("ESENT engine initialized with incompatible page size")
     def rows(self,ses,db,name,columns):
         table=H()
         self.call("JetOpenTableW",[H,U,W,P,U,U,C.POINTER(H)],ses,db,name,None,0,4,C.byref(table))
@@ -79,14 +89,16 @@ class Jet:
         path=Path(work)/"source.edb";stream.seek(0)
         header=stream.read(4096)
         if len(header)<4096 or header[4:8]!=b"\xef\xcd\xab\x89":raise ValueError("invalid ESE signature")
+        if struct.unpack_from("<I",header,52)[0]!=3:raise ValueError("dirty or unsupported ESE database state; no repair or log replay")
         page=struct.unpack_from("<I",header,236)[0]
         if page not in (2048,4096,8192,16384,32768):raise ValueError("unsupported ESE page size")
         stream.seek(0)
         with path.open("xb") as f:shutil.copyfileobj(stream,f,1024**2)
         instance=H();ses=H();db=U();initialized=False;opened=False;attached=False;session=False
         try:
+            self.page_size(page)
             self.call("JetCreateInstanceW",[C.POINTER(H),W],C.byref(instance),"ArtifactHog-"+Path(work).name)
-            for key,value,text in ((0,0,str(Path(work))+os.sep),(1,0,str(Path(work)/"temp.edb")),(2,0,str(Path(work))+os.sep),(34,0,"off"),(64,page,None)):
+            for key,value,text in ((0,0,str(Path(work))+os.sep),(1,0,str(Path(work)/"temp.edb")),(2,0,str(Path(work))+os.sep),(34,0,"off")):
                 self.call("JetSetSystemParameterW",[C.POINTER(H),H,U,H,W],C.byref(instance),0,key,value,text)
             self.call("JetInit",[C.POINTER(H)],C.byref(instance));initialized=True
             self.call("JetBeginSessionW",[H,C.POINTER(H),W,W],instance,C.byref(ses),None,None);session=True
@@ -133,7 +145,7 @@ def srum_rows(jet,ses,db):
 
 def srum(stream):
     jet=Jet()
-    with tempfile.TemporaryDirectory(prefix="artifacthog-ese-") as work:
+    with JET_LOCK,tempfile.TemporaryDirectory(prefix="artifacthog-ese-") as work:
         from contextlib import contextmanager
         with contextmanager(jet.database)(stream,work) as (ses,db):
             yield from srum_rows(jet,ses,db)

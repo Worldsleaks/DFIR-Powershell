@@ -104,6 +104,7 @@ class Privacy:
         if key=="attribute" and value in ("si","fn"):return value
         if key=="success" and value in ("yes","no"):return value
         if key=="mode" and isinstance(value,str) and re.fullmatch(r"[a-zA-Z?dDLSUpc\-rwxstST]{1,16}",value):return value
+        if key=="success" and isinstance(value,str) and value in {"yes","no"}:return value
         if key=="application_kind" and isinstance(value,str) and value in {"postgresql","mysql","mariadb","redis","mongodb","rabbitmq","haproxy"}:return value
         if key=="application_level" and isinstance(value,str) and value in {"info","warning","error","fatal","debug"}:return value
         if key=="timestamp_kind" and isinstance(value,str) and value in {"registry_key_last_write","file_modified","inventory_observed","entry_modified","unknown_metadata_time"}:return value
