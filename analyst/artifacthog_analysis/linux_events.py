@@ -9,7 +9,7 @@ MAX_LINE = 16384
 MONTHS = dict(zip("jan feb mar apr may jun jul aug sep oct nov dec".split(), range(1,13)))
 MONTHS.update(ene=1,abr=4,ago=8,dic=12)
 MONTH_NAMES = tuple("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())
-PREFIX = re.compile(r"^/var/log/(?:auth\.log|secure)(?:\.[0-9]{1,3})?(?:\.gz)?:")
+PREFIX = re.compile(r"^/var/log/(?:auth\.log|secure|syslog|messages)(?:\.[0-9]{1,3}|[-.][0-9]{8})?(?:\.gz)?:")
 LEGACY = re.compile(r"^([A-Za-z]{3})\s+([0-9]{1,2})\s+([0-9]{2}):([0-9]{2}):([0-9]{2})\s+")
 RECORD = re.compile(r"^\S{1,255}\s+(sshd(?:-session)?|sudo|passwd|chpasswd)(?:\[([0-9]{1,10})\])?:\s*(.*)$")
 ACCOUNT = r"[A-Za-z0-9_.@$-]{1,128}"
@@ -25,43 +25,88 @@ RULES = {
     "AH-LNX-008": ("medium", "Multiple Linux account password changes in a short interval", "Compare against authorized PAM rotation and recovery activity before escalation."),
 }
 
+ISO_PREFIX = re.compile(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}:?\d{2}))\s+")
+RFC5424 = re.compile(r"^<([0-9]{1,3})>1 (\S{1,80}) (\S{1,255}) (\S{1,48}) (\S{1,128}) (\S{1,32}) (.*)$")
+LEGACY_PRIORITY = re.compile(r"^<([0-9]{1,3})>")
+
 def utc(value):
     try:
-        # Restrict source dates to an actual full date and explicit offset.
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})", value):
+        # Only explicit offsets; RFC3339 -00:00 means unknown local offset.
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:Z|[+-]\d{2}:?\d{2})", value) or value.endswith(("-00:00","-0000")):
             return None
-        clock = dt.datetime.fromisoformat(value.replace("Z","+00:00"))
+        if not value.endswith("Z"):
+            offset=value[-6:].replace(":","") if value[-3]==":" else value[-5:]
+            if int(offset[1:3])>=24 or int(offset[3:])>=60:return None
+        clock = dt.datetime.fromisoformat(value.replace("Z","+00:00").replace(",","."))
         return clock.astimezone(dt.timezone.utc).isoformat(timespec="microseconds").replace("+00:00","Z")
     except (ValueError, OverflowError):
         return None
 
+def clock_context(year, offset):
+    if year is None and offset is None:return None
+    if type(year) is not int or not 1970<=year<=9998 or not isinstance(offset,str) or not re.fullmatch(r"[+-]\d{2}:\d{2}",offset) or offset=="-00:00":
+        raise ValueError("legacy clock requires a trusted four-digit year and fixed UTC offset")
+    if utc(f"{year}-01-01T00:00:00{offset}") is None:raise ValueError("invalid legacy offset")
+    return (year,offset)
+
+def rfc_message(data):
+    """Skip bounded RFC5424 structured data without exposing values."""
+    if data.startswith("- "):return data[2:]
+    pos=0
+    while pos<len(data) and data[pos]=="[":
+        pos+=1
+        while pos<len(data):
+            if data[pos]=="\\":pos+=2;continue
+            if data[pos]=="]":pos+=1;break
+            pos+=1
+        else:return None
+    return data[pos+1:] if pos and data[pos:pos+1]==" " else None
+
+def split_log_clock(line,context=None):
+    """Return timestamp, clock semantics, body and optional legacy clock."""
+    line=PREFIX.sub("",line,count=1)
+    r=RFC5424.fullmatch(line)
+    if r:
+        if int(r[1])>191:return None
+        stamp=utc(r[2]);message=rfc_message(r[7])
+        if message is None:return None
+        pid=r[5]
+        if pid!="-" and not re.fullmatch(r"[0-9]{1,10}",pid):return None
+        body=f"{r[3]} {r[4]}"+(f"[{pid}]" if pid!="-" else "")+": "+message
+        return stamp, "source" if stamp else "unresolved_source", body, None
+    pri=LEGACY_PRIORITY.match(line)
+    if pri:
+        if int(pri[1])>191:return None
+        line=line[pri.end():]
+    match=ISO_PREFIX.match(line)
+    if match:
+        stamp=utc(match[1])
+        return stamp,"source" if stamp else "unresolved_source",line[match.end():],None
+    match=LEGACY.match(line)
+    if not match:return None
+    month=MONTHS.get(match[1].lower())
+    if month is None:return None
+    try:
+        day,hour,minute,second=map(int,match.groups()[1:])
+        dt.datetime(2000,month,day,hour,minute,second)
+    except ValueError:return None
+    legacy=f"{MONTH_NAMES[month-1]} {day:02d} {hour:02d}:{minute:02d}:{second:02d}"
+    stamp=None
+    if context:
+        year,offset=context
+        stamp=utc(f"{year:04d}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}:{second:02d}{offset}")
+    return stamp,"operator_context" if stamp else "unresolved_source",line[match.end():],legacy
+
 def memfd_image(value):
     return isinstance(value,str) and len(value)<=4096 and bool(re.fullmatch(r"/?memfd:[^\r\n\x00]{1,4080}",value))
 
-def auth_line(line):
-    """Return only explicit structured observations; a missing year/offset stays unresolved."""
+def auth_line(line,context=None):
+    """Parse known authentication records; contextual dates never masquerade as source time."""
     if len(line)>MAX_LINE or not any(marker in line for marker in ("sshd","sudo","passwd")):
         return None
-    line=PREFIX.sub("",line,count=1)
-    legacy=None
-    first, sep, remainder=line.partition(" ")
-    stamp=utc(first) if sep else None
-    if stamp:
-        body=remainder.lstrip()
-    else:
-        match=LEGACY.match(line)
-        if not match:
-            return None
-        month=MONTHS.get(match[1].lower())
-        if month is None:
-            return None
-        try:
-            day,hour,minute,second=map(int,match.groups()[1:])
-            dt.datetime(2000,month,day,hour,minute,second)
-        except ValueError:
-            return None
-        legacy=f"{MONTH_NAMES[month-1]} {day:02d} {hour:02d}:{minute:02d}:{second:02d}"
-        body=line[match.end():]
+    parsed=split_log_clock(line,context)
+    if parsed is None:return None
+    stamp,basis,body,legacy=parsed
     rec=RECORD.match(body)
     if not rec:
         return None
@@ -101,7 +146,7 @@ def auth_line(line):
         match=PASSWORD.fullmatch(message)
         if not match:return None
         fields.update(action="password_changed",account=match[1])
-    return {"timestamp":stamp,"time_basis":"source" if stamp else "unresolved_source","fields":fields}
+    return {"timestamp":stamp,"time_basis":basis,"fields":fields}
 
 def snapshot_line(line):
     """Recognize only explicit ls-style /proc/PID/exe symlink rows from text exports."""

@@ -132,6 +132,8 @@ def package(source, dest, tag, commit, include_sbom=False):
             or validation["scenarios"][-1].get("native_windows_checked") is not True
             or validation["scenarios"][-1].get("chronoforge_bridge_checked") is not True
             or validation["scenarios"][-1].get("ai_review_checked") is not True
+            or validation["scenarios"][-1].get("registry_corpus_checked") is not True
+            or validation["scenarios"][-1].get("additional_corroboration_checked") is not True
             or validation["scenarios"][-1].get("ai_export_checked") is not True
             or build.get("schema") != "artifacthog.desktop-build/1" or build.get("suite") != tag[1:]
             or build.get("source_commit") != commit or build.get("target") != target

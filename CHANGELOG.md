@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.27.0 — Advanced Forensics and Evidence Corroboration (integrated 3.23.1–3.27.0)
+
+- **3.23.1:** structured syslog, explicit-offset variants and operator-attested legacy context; journal text reception semantics.
+- **3.24.0:** bounded clean REGF Amcache and Win10 Shimcache, selected binary AppCompatCache acquisition, explicit opt-in Amcache/SRUM live copies, Windows-host native XPRESS MAM 04 and ESENT network aggregate readers.
+- **3.25.0:** shallow container/runtime and systemd generator metadata, additional static hashes and allowlisted opt-in application logs with privacy-minimized envelope parsing.
+- **3.26.0:** deterministic synthetic corpus and expected semantics, malformed/replay tests, Windows-only native API creation/reading tests, expanded frozen gates.
+- **3.27.0:** analyst-selected typed corroboration against additional verified review packets, overlap exclusion, explicit coverage and no semantic verdict. See the [operator guide](analyst/ADVANCED_FORENSICS_GUIDE.md).
+
 ## 3.23.0 — Deep Forensics and evidence-bound AI review (integrated 3.19.1–3.23.0)
 
 - **3.19.1:** PID identity rechecks, bounded rotation enumeration, verified derivative input, correct journal reception semantics.

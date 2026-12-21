@@ -15,6 +15,7 @@ from .evidence import Evidence, AnalysisLimitError, EvidenceIntegrityError, safe
 from .artifact_catalog import FORMATS, inventory
 from .timeline import build_timeline, bounded_lines, source_rows, timestamp, num, uint64, addr
 from .report import exclusive
+from .application_events import ROOTS
 
 SCHEMA="artifacthog.ai_ready/1"
 MAX_EVENTS=500000
@@ -28,7 +29,7 @@ CONSTANT_FIELDS={"protocol","type","state","action","auth_method","address_famil
                  "status_code","substatus_code","kind","level","logon_type","event_id","record_id","local_port","remote_port",
                  "source_port","destination_port","pid","ppid","event_pid","event_ppid","uid","gid","start_ticks",
                  "user_cpu_ticks","system_cpu_ticks","user_ticks_delta","system_ticks_delta","sample_elapsed_ms","audit_serial",
-                 "inode","legacy_clock","bytes","size","enabled","length","interfaceindex","routemetric","numopens","http_status","run_count","run_slot","scca_version","mft_record","sequence_number","usn_version","reason_flags","source_flags","bytes_sent","bytes_received","filetime_100ns","auid","euid","syscall","no_new_privs","seccomp"}
+                 "inode","legacy_clock","bytes","size","enabled","length","interfaceindex","routemetric","numopens","http_status","run_count","run_slot","scca_version","mft_record","sequence_number","usn_version","reason_flags","source_flags","bytes_sent","bytes_received","filetime_100ns","auid","euid","syscall","no_new_privs","seccomp","srum_app_id","srum_record_id","registry_value_offset","compressed_mam"}
 # Known protocol/action labels only; arbitrary text in source fields is not a trusted enum.
 ENUMS={"tcp","udp","IPv4","IPv6","endpoint","ssh_success","ssh_failure","sudo_root","sudo_root_temp","password_changed",
        "password","publickey","keyboard-interactive","keyboard-interactive/pam","user","group","Established","Listen",
@@ -38,7 +39,7 @@ IP_FIELDS={"local_address","remote_address","source_ip","destination_ip","ipaddr
 ACCOUNT_FIELDS={"account","user","name_account","clientusername","startname","username","userid","groupid"}
 PATH_FIELDS={"image","parent_image","target_filename","process_name","executable","path","home","shell","pathname"}
 # No raw message, command arguments, browser records, credentials, or arbitrary unknown fields.
-EVENT_FIELDS=CONSTANT_FIELDS|IP_FIELDS|ACCOUNT_FIELDS|PATH_FIELDS|{"name","channel","provider","program","unit","boot_id",
+EVENT_FIELDS=CONSTANT_FIELDS|IP_FIELDS|ACCOUNT_FIELDS|PATH_FIELDS|{"application_kind","application_level","name","channel","provider","program","unit","boot_id",
         "net_namespace","mount_namespace","pid_namespace","runtime_hint","cap_eff","audit_node","success","method","timestamp_kind","attribute","in_use","directory","file_reference","parent_reference","prefetch_hash","usn","authentication_package","logon_process"}
 CSV_ADAPTERS={
     "System Information/Local Users.csv":("identity",("Name","Enabled","SID","LastLogon","PasswordLastSet")),
@@ -62,6 +63,7 @@ CSV_ADAPTERS={
     "System Information/Firewall Port Filters.csv":("network",("InstanceID","Protocol","LocalPort","RemotePort")),
 }
 JSONL_ADAPTERS={
+    **{f"enterprise/{name}.jsonl":("system",("path","size","mode","mtime_utc","uid","gid","kind")) for name in ROOTS},
     **{f"filesystem/{name}.jsonl":("system",("path","size","mode","mtime_utc","uid","gid","kind")) for name in ("tmp","var-tmp","dev-shm")},
     "system/local-accounts.jsonl":("identity",("kind","name","uid","gid","home","shell","members")),
     "persistence/system-files.jsonl":("persistence",("path","mode","size","mtime_utc","uid","gid","sha256","symlink_target","unit_directives")),
@@ -102,6 +104,9 @@ class Privacy:
         if key=="attribute" and value in ("si","fn"):return value
         if key=="success" and value in ("yes","no"):return value
         if key=="mode" and isinstance(value,str) and re.fullmatch(r"[a-zA-Z?dDLSUpc\-rwxstST]{1,16}",value):return value
+        if key=="application_kind" and isinstance(value,str) and value in {"postgresql","mysql","mariadb","redis","mongodb","rabbitmq","haproxy"}:return value
+        if key=="application_level" and isinstance(value,str) and value in {"info","warning","error","fatal","debug"}:return value
+        if key=="timestamp_kind" and isinstance(value,str) and value in {"registry_key_last_write","file_modified","inventory_observed","entry_modified","unknown_metadata_time"}:return value
         if key=="kind" and isinstance(value,str) and value=="file_metadata":return value
         if key=="sha256" and isinstance(value,str) and SAFE_HEX.fullmatch(value):
             return value.lower() if self.identifiers else self.token("hash",value.lower())
@@ -175,7 +180,8 @@ def classify(event):
     if kind in {"network_connection","socket_owner"}:return "network"
     if kind=="software_install_event":return "software"
     if kind=="web_event":return "web"
-    if kind=="prefetch_run":return "execution"
+    if kind in {"prefetch_run","amcache_inventory","shimcache_metadata"}:return "execution"
+    if kind=="srum_network_usage":return "network"
     if fields.get("action") in {"ssh_success","ssh_failure","sudo_root","sudo_root_temp","password_changed"}:return "authentication"
     if kind=="windows_event":
         channel=str(fields.get("channel","")).lower();eid=fields.get("event_id")

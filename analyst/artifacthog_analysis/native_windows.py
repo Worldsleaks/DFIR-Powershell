@@ -19,7 +19,7 @@ from . import __version__
 MAX_INPUT=512*1024**2
 MAX_RECORDS=200000
 MAX_PF=16*1024**2
-KINDS=("prefetch","mft","usn","amcache-csv","shimcache-csv","srum-csv")
+KINDS=("prefetch","mft","usn","amcache","shimcache","shimcache-blob","srum","amcache-csv","shimcache-csv","srum-csv")
 CLOCKS=("created","modified","record_changed","accessed")
 def u16(b,o):return struct.unpack_from("<H",b,o)[0]
 def u32(b,o):return struct.unpack_from("<I",b,o)[0]
@@ -37,7 +37,10 @@ def rec(offset,kind,stamp,fields,basis="artifact_timestamp",**extra):
 def prefetch(stream):
     b=stream.read(MAX_PF+1)
     if len(b)>MAX_PF:raise AnalysisLimitError("Prefetch size cap")
-    if b.startswith(b"MAM"):raise ValueError("compressed MAM requires separately validated decompression")
+    compressed=b.startswith(b"MAM")
+    if compressed:
+        from .windows_native_api import unpack_mam
+        b=unpack_mam(b)
     if len(b)<88 or b[4:8]!=b"SCCA" or u32(b,12)!=len(b):raise ValueError("invalid uncompressed SCCA header")
     version=u32(b,0);metric=u32(b,84)
     layouts={17:(152,120,1,144),23:(240,128,1,152),26:(304,128,8,208),31:(296,128,8,200)}
@@ -54,7 +57,7 @@ def prefetch(stream):
             try:stamp=filetime(value)
             except (ValueError,OverflowError):yield None,"invalid FILETIME";continue
             emitted=True
-            yield rec(pos,"prefetch_run",stamp,{"image":name,"scca_version":version,"run_count":u32(b,run_offset),"run_slot":i,"filetime_100ns":str(value),"prefetch_hash":f"{u32(b,76):08x}"}),None
+            yield rec(pos,"prefetch_run",stamp,{"image":name,"compressed_mam":compressed,"scca_version":version,"run_count":u32(b,run_offset),"run_slot":i,"filetime_100ns":str(value),"prefetch_hash":f"{u32(b,76):08x}"}),None
     if not emitted:yield None,"no populated run timestamps"
 
 def mft(stream,record_size,sector_size):
@@ -158,7 +161,16 @@ def parse(stream,kind,record_size=1024,sector_size=512):
     if kind=="prefetch":return prefetch(stream)
     if kind=="mft":return mft(stream,record_size,sector_size)
     if kind=="usn":return usn(stream)
-    if kind in KINDS:return external_csv(stream,kind)
+    if kind in ("amcache","shimcache"):
+        from . import registry_forensics
+        return getattr(registry_forensics,kind)(stream)
+    if kind=="shimcache-blob":
+        from .registry_forensics import shimcache_blob,MAX_VALUE
+        return shimcache_blob(stream.read(MAX_VALUE+1))
+    if kind=="srum":
+        from .windows_native_api import srum
+        return srum(stream)
+    if kind.endswith("-csv") and kind in KINDS:return external_csv(stream,kind)
     raise ValueError("unsupported native source type")
 
 def inspect(path,expected,kind,output,record_size=1024,sector_size=512):
@@ -180,18 +192,20 @@ def inspect(path,expected,kind,output,record_size=1024,sector_size=512):
         target.mkdir(mode=0o700)
         marker=target/"INCOMPLETE"
         with exclusive(marker) as out:out.write("Incomplete native derivative; do not share.\n")
-        count=omitted=0;limited=False
-        locator="csv_logical_record" if kind.endswith("-csv") else "one_based_byte_offset"
+        count=omitted=0;limited=False;reasons={}
+        locator={"shimcache":"registry_value_logical_offset","shimcache-blob":"registry_value_logical_offset","srum":"ese_table_logical_row","prefetch":"one_based_decoded_scca_offset"}.get(kind,"csv_logical_record" if kind.endswith("-csv") else "one_based_byte_offset")
         aid=artifact_id(kind,sha)
         with exclusive(target/"native_events.jsonl") as out:
             try:
                 for row,error in parse(copy,kind,record_size,sector_size):
                     if count+omitted>=MAX_RECORDS:limited=True;break
-                    if error:omitted+=1;continue
+                    if error:
+                        omitted+=1;reasons[error]=reasons.get(error,0)+1;continue
                     cleaned=privacy.fields(row["fields"],set(row["fields"]))
                     out.write(encoded({"schema":"artifacthog.native/1","event_type":row["event_type"],"timestamp_utc":row["timestamp"],"time_basis":row["time_basis"],"fields":cleaned,"evidence":{"artifact_id":aid,"sha256":sha,"record":row["record"],"locator":locator}}).decode("ascii"));count+=1
-            except (ValueError,UnicodeError,OverflowError,AnalysisLimitError,struct.error):limited=True;omitted+=1
-        context={"schema":"artifacthog.native/1","analysis_version":__version__,"kind":kind,"source_sha256":sha,"source_bytes":size,"verified_external_digest":True,"verified_acquisition":False,"external_csv":kind.endswith("-csv"),"records":count,"omitted":omitted,"limited":limited or omitted>0 or count==0,"notice":"Metadata timestamps and aggregates do not prove execution. External CSV lineage is not established by its digest. Native locator is a 1-based byte offset; CSV locator is logical row. Pseudonyms are not anonymization."}
+            except (ValueError,UnicodeError,OverflowError,AnalysisLimitError,struct.error,OSError) as exc:
+                limited=True;omitted+=1;reason=type(exc).__name__+": "+str(exc)[:180] if isinstance(exc,(ValueError,AnalysisLimitError)) and not isinstance(exc,UnicodeError) else type(exc).__name__;reasons[reason]=reasons.get(reason,0)+1
+        context={"schema":"artifacthog.native/1","analysis_version":__version__,"kind":kind,"source_sha256":sha,"source_bytes":size,"verified_external_digest":True,"verified_acquisition":False,"external_csv":kind.endswith("-csv"),"records":count,"omitted":omitted,"limitation_reasons":reasons,"limited":limited or omitted>0 or count==0,"notice":"Metadata timestamps and aggregates do not prove execution. External CSV lineage is not established by its digest. Locator semantics depend on source: physical hive/file offset, decoded SCCA offset, Shimcache value offset, ESE row or CSV logical row. Pseudonyms are not anonymization."}
         with exclusive(target/"coverage.json") as out:json.dump(context,out,indent=2)
         with exclusive(target/"SHA256SUMS") as out:
             for name in ("coverage.json","native_events.jsonl"):out.write(f"{digest(target/name)}  {name}\n")

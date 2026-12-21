@@ -24,7 +24,7 @@ func incidentGroups(profile, custom string)(map[string]bool,error){
     case "custom":
         if custom=="" {return nil,errors.New("custom incident profile requires artifact groups")}
         for _,group:=range strings.Split(custom,","){
-            if group!="filesystem" && group!="sessions" && group!="web"{return nil,errors.New("unknown artifact group")}
+            if group!="filesystem" && group!="sessions" && group!="web" && group!="applications"{return nil,errors.New("unknown artifact group")}
             if result[group]{return nil,errors.New("duplicate artifact group")}
             result[group]=true
         }

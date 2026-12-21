@@ -54,3 +54,7 @@ See the [Enterprise operator guide](ENTERPRISE_GUIDE.md) for additive incident p
 
 
 3.23 additionally gates frozen Prefetch/MFT/USN extracted-fixture decoding, ChronoForge handoff and accepted/rejected AI citation response; the Linux analyst job imports against pinned public ChronoForge 0.4 source. See [Deep Forensics guide](DEEP_FORENSICS_GUIDE.md).
+
+### 3.27.0 advanced corpus
+
+The repository generator `tests/corpus_327.py` and `tests/corpus/EXPECTED.json` define deterministic synthetic fixtures and expected outcomes. Windows-native ESENT and XPRESS fixtures run on Windows only; registry and additional corroboration tests also run on the frozen Windows/Linux desktop gates. See [scope and limitations](ADVANCED_FORENSICS_GUIDE.md).

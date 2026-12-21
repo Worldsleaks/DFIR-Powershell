@@ -139,3 +139,7 @@ no third-party parser source copied. CI fixtures are synthetic and not a
 production enterprise certification. Uncompressed layouts have limited test
 coverage; MAM, sparse USN, real MFT variants, registry/ESE and live tenant
 validation remain future work.
+
+## Follow-on release
+
+See [Advanced Forensics and Evidence Corroboration](ADVANCED_FORENSICS_GUIDE.md) for the new 3.27.0 scope. The limitations above describe the original 3.23.0 milestone.

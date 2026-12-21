@@ -3,6 +3,7 @@ package main
 import (
     "bytes"
     "context"
+    "io"
     "os"
     "path/filepath"
     "strings"
@@ -50,4 +51,18 @@ func TestRuntimeHints(t *testing.T){
     for value,expected:=range map[string]string{"0::/kubepods/besteffort":"kubernetes","0::/system.slice/docker-abc.scope":"docker","0::/libpod-abcd.scope":"podman","0::/system.slice/service":"unknown","0::/cri-containerd-abcd.scope":"containerd"}{
         if got:=runtimeHint(value);got!=expected{t.Fatalf("%s: %s != %s",value,got,expected)}
     }
+}
+
+func TestApplicationOptInAndDiscovery(t *testing.T) {
+    if _,_,err:=parseArgs([]string{"--include-app-logs"},io.Discard);err==nil{t.Fatal("application logs require explicit group")}
+    c,_,err:=parseArgs([]string{"--incident-profile","custom","--artifact-groups","applications","--include-app-logs"},io.Discard)
+    if err!=nil || !c.IncludeAppLogs || !c.ArtifactGroups["applications"]{t.Fatalf("invalid explicit policy: %v",err)}
+    dir:=t.TempDir()
+    for _,name:=range []string{"postgresql-16-main.log","postgresql-15-custom.log","unrelated.txt","postgresql-16-main.log.1"} {
+        if err:=os.WriteFile(filepath.Join(dir,name),[]byte("synthetic"),0600);err!=nil{t.Fatal(err)}
+    }
+    paths,limited,err:=postgresLogs(dir,16)
+    if err!=nil || limited || len(paths)!=2{t.Fatalf("unexpected discovery: count=%d limited=%v error=%v",len(paths),limited,err)}
+    _,limited,err=postgresLogs(dir,1)
+    if err!=nil || !limited{t.Fatal("discovery cap not reported")}
 }

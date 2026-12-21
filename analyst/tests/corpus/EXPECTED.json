@@ -1,0 +1,14 @@
+{
+  "scope": "synthetic, deterministic format fixtures; not real endpoint acquisitions",
+  "expected_utc": "2026-01-02T03:04:05.000000Z",
+  "scenarios": {
+    "Amcache.hve": {"event": "amcache_inventory", "time_basis": "artifact_timestamp", "records": 1},
+    "SYSTEM-synthetic": {"event": "shimcache_metadata", "time_basis": "artifact_timestamp", "records": 1},
+    "Shimcache.bin": {"event": "shimcache_metadata", "time_basis": "artifact_timestamp", "records": 1},
+    "CORPUS.pf": {"event": "prefetch_run", "time_basis": "artifact_timestamp", "records": 1},
+    "auth-legacy.txt": {"time_basis": "unresolved_source", "with_explicit_year_and_offset": "operator_context"},
+    "auth-rfc5424.txt": {"time_basis": "source", "action": "ssh_failure"},
+    "postgresql.log": {"application_kind": "postgresql", "application_level": "error"},
+    "mongodb.log": {"application_kind": "mongodb", "application_level": "warning"}
+  }
+}

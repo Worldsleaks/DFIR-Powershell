@@ -60,6 +60,7 @@ func collectAll(c *collector) {
     c.collectLogs()
     if c.cfg.IncidentProfile!="cryptomining" {c.collectCPU()}
     c.collectIncident()
+    c.collectAdvanced()
     c.command("network/firewall-nft.txt","nft","list","ruleset")
 	// Do not use commands which may automatically load legacy firewall kernel modules.
 	c.command("system/uname.txt","uname","-a")
@@ -238,6 +239,7 @@ func collectPersistence(w io.Writer)(string,error){
 	roots:=[]string{"/etc/systemd/system","/usr/lib/systemd/system","/lib/systemd/system",
 		"/etc/systemd/user","/usr/lib/systemd/user","/lib/systemd/user","/run/systemd/system","/run/systemd/transient",
 		"/etc/containers/systemd","/usr/share/containers/systemd","/etc/docker/daemon.json",
+        "/etc/systemd/system.control","/run/systemd/system.control","/etc/systemd/network","/etc/kubernetes/manifests","/etc/containers/registries.conf.d","/etc/containerd/config.toml","/etc/crio/crio.conf.d",
 		"/etc/init.d","/etc/rc.d/init.d","/etc/rc.local","/etc/rc0.d","/etc/rc1.d","/etc/rc2.d","/etc/rc3.d","/etc/rc4.d","/etc/rc5.d","/etc/rc6.d","/etc/profile.d","/etc/crontab","/etc/anacrontab",
 		"/etc/cron.d","/etc/cron.hourly","/etc/cron.daily","/etc/cron.weekly","/etc/cron.monthly",
 		"/var/spool/cron","/var/spool/cron/crontabs","/etc/ld.so.preload"}
