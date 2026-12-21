@@ -10,7 +10,7 @@ from .casework import REVIEW_STATES
 from .gui_backend import Workspace, PAGE_SIZE
 from .artifact_catalog import load_inventory, review_copy
 from .enterprise import build_bundle
-from .chronoforge_bridge import handoff
+from .chronoforge_bridge import handoff, review as chronoforge_review
 from .ai_review import prepare
 from .adaptive_ir import plan as adaptive_plan, SCENARIOS
 from .multihost import investigate
@@ -317,6 +317,7 @@ class Desktop:
         self.button(workflows,"ChronoForge export…",lambda:self.derived_workflow("ChronoForge",handoff),requires_case=False).pack(side="left",padx=(0,8))
         self.button(workflows,"Prepare AI review…",lambda:self.derived_workflow("AI review",prepare),requires_case=False).pack(side="left",padx=(0,8))
         self.button(workflows,"Windows artifact…",self.native_workflow,requires_case=False).pack(side="left")
+        self.button(page,"Review ChronoForge citations…",self.chronoforge_review_workflow,requires_case=False).pack(anchor="w",pady=8)
         self.button(page,"Adaptive IR plan…",self.adaptive_workflow,requires_case=False).pack(anchor="w",pady=8)
         self.button(page,"Multi-host investigation…",self.multihost_workflow,requires_case=False).pack(anchor="w",pady=8)
         ttk.Label(page,text="Open the HTML files manually from the output directory. Review data-handling rules before sharing; verify SHA256SUMS.",wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=10)
@@ -579,6 +580,24 @@ class Desktop:
         def done(result):
             self.report_path=path;self.report_label.set(path+"\nEvents: "+str(result["events"]))
         self.run("Checking hashes and creating local derivative…",lambda:operation(source,dialog.result["digest"],path),done)
+
+    def chronoforge_review_workflow(self):
+        bridge=filedialog.askdirectory(parent=self.root,title="Select the sealed ArtifactHog ChronoForge bridge",mustexist=True)
+        if not bridge:return
+        case=filedialog.askdirectory(parent=self.root,title="Select the sealed ChronoForge case",mustexist=True)
+        if not case:return
+        dialog=Dialog(self.root,"ChronoForge citation review",[
+            ("digest","Recorded bridge SHA256SUMS digest","","text"),
+            ("case_digest","Recorded ChronoForge manifest.json digest","","text"),
+            ("request","CF citation request JSON","","file")],
+            notice="Bind exact CF event citations to original acquisition references. This does not confirm claims, execute actions or upload evidence.")
+        if not dialog.result or not all(dialog.result.values()):return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW directory for citation review",initialfile="chronoforge-review")
+        if not path:return
+        data=dialog.result
+        def done(result):
+            self.report_path=path;self.report_label.set(path+"\nBound citations: "+str(len(result["citations"]))+" • Review required")
+        self.run("Checking case and bridge lineage…",lambda:chronoforge_review(bridge,data["digest"],case,data["case_digest"],data["request"],path),done)
 
     def adaptive_workflow(self):
         source=filedialog.askdirectory(parent=self.root,title="Select a single AI-ready acquisition folder",mustexist=True)

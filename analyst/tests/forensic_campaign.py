@@ -235,6 +235,17 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             bridge=base/"chronoforge"
             subprocess.run([str(desktop),"chronoforge-export","--input",str(bundle),"--sha256",sha(bundle/"SHA256SUMS"),"--output",str(bridge)],check=True,timeout=120)
             require(json.loads((bridge/"bridge-index.json").read_text())["events"]>0,"empty ChronoForge bridge")
+            bridge_summary=json.loads((bridge/"bridge-index.json").read_text())
+            require(bridge_summary["revision"]==2 and bridge_summary["contextual_records_retained"]>0 and len(bridge_summary["acquisitions"])==2,"advanced bridge lineage missing")
+            from test_chronoforge_334 import synthetic_case, REVIEW
+            cf_case=base/"cf-case-fixture";citation=synthetic_case(bridge,cf_case)
+            cf_request=base/"cf-request.json";cf_request.write_text(json.dumps({"schema":REVIEW,"citations":[citation]}))
+            cf_review=base/"cf-review"
+            subprocess.run([str(desktop),"chronoforge-review","--bridge",str(bridge),"--sha256",sha(bridge/"SHA256SUMS"),"--case",str(cf_case),"--case-sha256",sha(cf_case/"manifest.json"),"--request",str(cf_request),"--output",str(cf_review)],check=True,timeout=120)
+            cf_result=json.loads((cf_review/"citation-review.json").read_text())
+            require(len(cf_result["citations"])==1 and cf_result["execution_authorized"] is False and cf_result["citations"][0]["reference"]["time_basis"]=="source","frozen citation review failed")
+            require(not (cf_review/"INCOMPLETE").exists(),"citation review incomplete")
+
             packet=base/"ai-review"
             proc=subprocess.run([str(desktop),"ai-review","prepare","--input",str(bridge),"--sha256",sha(bridge/"SHA256SUMS"),"--output",str(packet)],timeout=120)
             require(proc.returncode in (0,2) and not (packet/"INCOMPLETE").exists(),"review packet incomplete")
@@ -261,7 +272,7 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require(subprocess.run(cmd,timeout=60).returncode==1,"invented citation was accepted")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, adaptive_ir_checked=True, multihost_checked=True, lnk_header_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, adaptive_ir_checked=True, multihost_checked=True, chronoforge_advanced_checked=True, lnk_header_checked=True)
     return results
 
 def main():

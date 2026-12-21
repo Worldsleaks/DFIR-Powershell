@@ -91,23 +91,7 @@ audit record types, never EXECVE arguments or PROCTITLE.
 
 ## 3.22 — ChronoForge interoperation
 
-For a single AI-ready folder or verified enterprise bundle, independently
-record the SHA256SUMS file's SHA-256. Generate a flat ChronoForge 0.4-compatible
-handoff without modifying the original derivatives:
-
-```sh
-python -m artifacthog_analysis.chronoforge_bridge --input incident-ai --sha256 <recorded-manifest-sha256> --output chrono-input
-chronoforge artifacthog-build chrono-input -o chrono-case --case-id IR-42
-```
-
-Compatible frozen CLI: `chronoforge-export`. Web events use network-category
-chunks for 0.4.0 compatibility. Candidate/inventory records are omitted from
-the event handoff and counted. Original evidence SHA-256, artifact reference,
-original export ID, chunk digest, per-source coverage and timestamp semantics
-are retained. Shared pseudonyms stay within one approved bundle; they are not
-literal IPs. The bridge verifies derivative bytes, not original authenticity.
-Cross-project CI uses the pinned public ChronoForge commit
-6beaba3a7a0ff3057db0c1be5bbbd2ab601d5053.
+The 3.22 bridge is superseded by the advanced 3.34 contract. See the [ChronoForge operator guide](CHRONOFORGE_GUIDE.md) for verified source-time-only import, context retention, exact citation binding and the pinned interoperability target.
 
 ## 3.23 — Evidence-bound AI review
 

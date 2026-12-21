@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import sys
 from artifacthog_analysis.ai_export import digest, export_evidence
-from artifacthog_analysis.chronoforge_bridge import handoff
+from artifacthog_analysis.chronoforge_bridge import handoff, review, REVIEW
 from artifacthog_analysis.evidence import Evidence
 from test_timeline import fixture, fake_verify
 from test_deep_323 import WEB
@@ -27,6 +27,14 @@ def run(repo):
         # Confirm upstream source hash survived; no generic JSON remapping.
         expected=next(json.loads(line)["evidence"]["sha256"] for path in bridge.glob("network_*.jsonl") for line in path.read_text().splitlines() if json.loads(line).get("event_type")=="web_event")
         if expected not in json.dumps(matches[0]):raise AssertionError("upstream provenance lost")
-        print(f"ChronoForge: {len(events)} normalized events, web type and original artifact digest preserved.")
+        if summary["contextual_records_retained"]<1 or any(x.get("time_semantics")!="occurrence" for x in events):
+            raise AssertionError("observation versus source clock regression")
+        request=root/"request.json"
+        request.write_text(json.dumps({"schema":REVIEW,"citations":["CF:"+matches[0]["event_uid"]]}))
+        result=review(bridge,digest(bridge/"SHA256SUMS"),case,digest(case/"manifest.json"),request,root/"review")
+        ref=result["citations"][0]["reference"]
+        if ref["artifact_sha256"]!=expected or ref["time_basis"]!="source" or result["execution_authorized"]:
+            raise AssertionError("citation round trip failed")
+        print(f"ChronoForge: {len(events)} occurrence events, {summary['contextual_records_retained']} contextual records retained; original artifact digest and exact CF citation round trip preserved.")
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--chronoforge",required=True);run(p.parse_args().chronoforge)

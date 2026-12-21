@@ -58,7 +58,7 @@ class PackageTests(unittest.TestCase):
             host="Windows" if target.startswith("windows") else "Linux"
             name=f"artifacthog-desktop-{target}"+(".exe" if host=="Windows" else "")
             records={
-                f"validation-{target}.json":{"schema":"artifacthog.validation/1","suite":"3.16.0","source_commit":"a"*40,"host":host,"scenarios":[{"status":"pass"}]*5+[{"status":"pass","frozen_evtx_checked":host=="Windows","linux_replay_checked":True,"artifact_catalog_checked":True,"ai_export_checked":True,"enterprise_bundle_checked":True,"native_windows_checked":True,"chronoforge_bridge_checked":True,"ai_review_checked":True,"registry_corpus_checked":True,"additional_corroboration_checked":True,"evidence_quality_checked":True,"adaptive_ir_checked":True,"multihost_checked":True,"lnk_header_checked":True,"binary_sha256":package_release.sha256(group/name)}]},
+                f"validation-{target}.json":{"schema":"artifacthog.validation/1","suite":"3.16.0","source_commit":"a"*40,"host":host,"scenarios":[{"status":"pass"}]*5+[{"status":"pass","frozen_evtx_checked":host=="Windows","linux_replay_checked":True,"artifact_catalog_checked":True,"ai_export_checked":True,"enterprise_bundle_checked":True,"native_windows_checked":True,"chronoforge_bridge_checked":True,"ai_review_checked":True,"registry_corpus_checked":True,"additional_corroboration_checked":True,"evidence_quality_checked":True,"adaptive_ir_checked":True,"multihost_checked":True,"chronoforge_advanced_checked":True,"lnk_header_checked":True,"binary_sha256":package_release.sha256(group/name)}]},
                 f"desktop-dependencies-{target}.json":{"schema":"artifacthog.desktop-build/1","suite":"3.16.0","source_commit":"a"*40,"target":target,"binary_sha256":package_release.sha256(group/name)}
             }
             for file,data in records.items(): (group/file).write_text(json.dumps(data))
@@ -72,6 +72,16 @@ class PackageTests(unittest.TestCase):
         group=self.source/"artifacthog-desktop-linux-amd64"
         path=group/"validation-linux-amd64.json"
         data=json.loads(path.read_text());data["scenarios"][-1].pop("multihost_checked")
+        path.write_text(json.dumps(data))
+        (group/"SHA256SUMS").write_text("".join(f"{package_release.sha256(p)}  {p.name}\n" for p in sorted(group.iterdir()) if p.name!="SHA256SUMS"))
+        with self.assertRaises(ValueError):
+            package_release.package(self.source,self.dest,"v3.16.0","a"*40)
+        self.assertFalse(self.dest.exists())
+    def test_stable_rejects_missing_chronoforge_advanced_validation(self):
+        self.stable_records()
+        group=self.source/"artifacthog-desktop-linux-amd64"
+        path=group/"validation-linux-amd64.json"
+        data=json.loads(path.read_text());data["scenarios"][-1].pop("chronoforge_advanced_checked")
         path.write_text(json.dumps(data))
         (group/"SHA256SUMS").write_text("".join(f"{package_release.sha256(p)}  {p.name}\n" for p in sorted(group.iterdir()) if p.name!="SHA256SUMS"))
         with self.assertRaises(ValueError):

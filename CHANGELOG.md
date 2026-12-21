@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.34.0 — Advanced ChronoForge Integration
+
+- Verified acquisition, catalog, clock and source lineage; deterministic occurrence-only handoff with independent contextual records and gap/coverage metadata.
+- Exact ChronoForge citation round trip against separately recorded case and bridge digests; preserve original artifact references without importing claims or authorizing action.
+- Standalone CLI, desktop workflow, pinned real ChronoForge integration test and frozen release gate. [Operator guide](analyst/CHRONOFORGE_GUIDE.md).
+
 ## 3.33.0 — Multi-Host Forensic Investigation
 
 - Verify nested acquisition inventories, original evidence identity, chunk/record references and coverage metadata against the enterprise bundle.

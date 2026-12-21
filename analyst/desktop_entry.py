@@ -58,7 +58,7 @@ def main(argv=None):
         return 0
     if args == ["--help"]:
         print("ArtifactHog Desktop " + __version__ + "\nRun without arguments for GUI; --db PATH opens a trusted case.\n"
-              "casework --help | integrations --help | linux-replay --help | catalog --help | ai-export --help | enterprise --help | native-windows --help | chronoforge-export --help | ai-review --help | adaptive-ir --help | multihost --help | --version")
+              "casework --help | integrations --help | linux-replay --help | catalog --help | ai-export --help | enterprise --help | native-windows --help | chronoforge-export --help | chronoforge-review --help | ai-review --help | adaptive-ir --help | multihost --help | --version")
         return 0
     # Called only by the verified EVTX parser subprocess on a temporary member.
     if args and args[0] == "--internal-evtx-worker":
@@ -79,6 +79,7 @@ def main(argv=None):
         return enterprise.main(args[1:])
     if args and args[0] == "native-windows": return native_windows.main(args[1:])
     if args and args[0] == "chronoforge-export": return chronoforge_bridge.main(args[1:])
+    if args and args[0] == "chronoforge-review": return chronoforge_bridge.review_main(args[1:])
     if args and args[0] == "ai-review": return ai_review.main(args[1:])
     if args and args[0] == "adaptive-ir": return adaptive_ir.main(args[1:])
     if args and args[0] == "multihost": return multihost.main(args[1:])
