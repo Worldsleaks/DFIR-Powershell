@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.16.1 (Linux enterprise reliability)
+
+- Normalize bounded Linux SSH, privileged sudo and PAM password-change observations. Retain recognized legacy clocks with explicit unresolved source time; exclude from temporal correlations, timestamp exports and time-filtered queries while retaining exact local IOC matching.
+- Add four conservative Linux candidate rules for SSH failure bursts, temporary sudo executables, memory-backed process executables and multiple password changes within a resolved UTC window.
+- Add local external text replay with per-file hashes, opaque source labels, record numbers, explicit unverified scope and capped coverage. No raw command arguments or log messages.
+- Prioritize volatile process/network evidence, stream per-line parsing and remove expired cross-host observations before pair-budget checks. Expand native forensic campaign, frozen replay validation and regression controls.
+- Collector and verifier component versions unchanged; only synthetic fixtures included in repository.
+
 ## 3.16.0 (stable suite release line)
 
 - Complete 3.15: opt-in Microsoft Sentinel Logs and Microsoft Graph Defender XDR advanced hunting fixed IP/SHA-256 pivots with exact matching, UTC bounds, response hashes and explicit partial/failure results. No live tenant tests.

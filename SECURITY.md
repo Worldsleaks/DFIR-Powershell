@@ -55,3 +55,7 @@ Include affected version/commit, operating system, a minimal synthetic reproduct
 ### Microsoft and standalone desktop scope
 
 Microsoft Sentinel and Defender integrations require explicit network/indicator consent, protected environment tokens and approved tenant/table access. Only fixed read-only KQL is supported. No remote response is proof of compromise. Native one-file desktop packages are not Authenticode-signed; validate GitHub provenance and checksums, use a protected normal-user workstation, and verify acquired evidence independently. Synthetic campaigns do not establish production certification.
+
+### Linux external log replay
+
+External replay has local file hashes only; never mislabel external text as an independently verified acquisition. Do not copy enterprise logs, source hashes, case outputs, sample binaries or identifiers into the public repository. Treat recognized source clocks without year/offset as unresolved. Linux memory-backed execution and authentication candidates require analyst corroboration.

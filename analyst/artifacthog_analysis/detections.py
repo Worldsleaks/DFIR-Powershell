@@ -12,11 +12,12 @@ import posixpath
 import re
 import sys
 from . import __version__
+from .linux_events import RULES as LINUX_EVENT_RULES, candidates as linux_candidates
 from .evidence import AnalysisLimitError, Evidence, HEX, safe_output, strict_json
 from .report import exclusive
 from .timeline import build_timeline, source_rows, timestamp
 
-RULESET = "artifacthog.local/1"
+RULESET = "artifacthog.local/2"
 MAX_FINDINGS = 2000
 MAX_RECORDS = 10000
 MAX_FILE_HASHES = 5000
@@ -33,6 +34,7 @@ RULES = {
     "AH-LNX-004": ("medium", "System persistence symlink targets a temporary location", "Review the link and target using approved evidence; do not follow the link during analysis."),
     "AH-XPL-001": ("low", "Process image observed in a temporary location", "Confirm legitimate installers or support tooling before escalation."),
     "AH-WIN-006": ("medium", "Burst of failed Windows logons from one recorded source IP", "Review authentication records, source identity, service health and approved testing."),
+    **LINUX_EVENT_RULES,
 }
 
 def text(value, limit=512):
@@ -182,6 +184,11 @@ def analyze(evidence, timeline):
                                          "channels_observed":channels}
         if "security" not in channels or "system" not in channels:
             warn("","Security or System channel without normalized events; Windows event rules have incomplete coverage")
+    if platform=="Linux":
+        for rule,refs,detail in linux_candidates(timeline["events"]):
+            if len(findings)>=MAX_FINDINGS:
+                warn("","finding limit reached");break
+            add(rule,refs,detail)
     failed=defaultdict(deque);reported=set()
     for ev in timeline["events"]:
         fields=ev["fields"];ref={**ev["source"],"event_id":ev["id"]}

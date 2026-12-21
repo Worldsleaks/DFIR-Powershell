@@ -1,6 +1,6 @@
 # ArtifactHog — Operator and analyst user guide
 
-**Suite 3.16.0 (collector components remain RCs)**
+**Suite 3.16.1 (collector components remain RCs)**
 
 This guide walks through a single authorized incident-response case from
 acquisition to reporting. ArtifactHog is a live-triage collector and bounded
@@ -293,7 +293,7 @@ artifact hashes; do not ask it to assess a host as clean solely from zero hits.
 Use the [dedicated English case management guide](CASE_GUIDE.md) to create a
 local SQLite investigation, import independently verified Windows/Linux
 acquisitions, search events, register local IP and file-hash IOCs, correlate
-observations across operator-confirmed host labels, review eleven built-in
+observations across operator-confirmed host labels, review fifteen built-in
 persistence/anomaly candidate rules and generate executive/technical reports.
 No network or cloud service is required. Protect the derived database and
 outputs separately from original evidence; they are sensitive, not encrypted
@@ -339,3 +339,5 @@ and [security policy](https://github.com/Worldsleaks/ArtifactHog/blob/main/SECUR
 ## Microsoft pivots and native desktop validation
 
 See [Microsoft Sentinel and Defender XDR](MICROSOFT_GUIDE.md) for read-only approved IOC pivots and [forensic validation](VALIDATION.md) for the synthetic native campaign and its limitations. The [desktop guide](GUI_GUIDE.md) covers standalone Windows/Linux x64 executables and bilingual reports.
+
+See [Linux replay guide](LINUX_REPLAY_GUIDE.md) for maintenance improvements and offline external log replay.

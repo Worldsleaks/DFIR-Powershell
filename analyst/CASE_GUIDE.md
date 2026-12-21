@@ -1,6 +1,6 @@
 # ArtifactHog — multi-host case management and reporting
 
-**Suite 3.16.0** · Milestones 3.10, 3.12, 3.13 and 3.16
+**Suite 3.16.1** · Milestones 3.10, 3.12, 3.13 and 3.16
 
 This workflow runs entirely on a protected analyst workstation with Python
 3.11+ (standard-library SQLite) and a trusted ArtifactHog Verify executable.
@@ -253,3 +253,5 @@ UTC/observation filters, review history and output checksums. No
 enterprise certification, automatic containment or real-tenant testing
 is implied. The existing MCP interface remains a redacted read-only
 offline evidence catalog, not a SQLite case editor or network connector.
+
+In 3.16.1 unresolved Linux authentication clocks are excluded from temporal correlations and time-filtered queries, but explicit source IP observations remain available for exact IOC matching. Re-ingest evidence into a new case to apply the updated ruleset; retain old cases for audit. See [Linux replay guide](LINUX_REPLAY_GUIDE.md).

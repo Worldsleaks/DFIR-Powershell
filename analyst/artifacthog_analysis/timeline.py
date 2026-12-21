@@ -9,6 +9,7 @@ import json
 import re
 from .evidence import Evidence, AnalysisLimitError, safe_output, strict_json
 from . import __version__
+from .linux_events import auth_line, MAX_LINE
 
 MAX_EVENTS = 20000
 MAX_CORRELATIONS = 20000
@@ -84,13 +85,13 @@ def build_timeline(evidence):
     if not default_time:
         raise ValueError("acquisition has no valid UTC observation timestamp")
 
-    def add(name, row, kind, event_time=None, fields=None):
+    def add(name, row, kind, event_time=None, fields=None, time_basis=None):
         if len(events) >= MAX_EVENTS:
             raise AnalysisLimitError("event cap reached")
         # No raw messages, command-line arguments, browser contents or account credentials.
         source = {"artifact": name, "record": row, "sha256": evidence.manifest[name][1]}
         event = {"id": f"e{len(events)+1:06d}", "timestamp": event_time or observed.get(name) or default_time,
-                 "time_basis": "source" if event_time else "collector_end_observation",
+                 "time_basis": time_basis or ("source" if event_time else "collector_end_observation"),
                  "type": kind, "source": source, "fields": fields or {}}
         events.append(event)
 
@@ -176,8 +177,12 @@ def build_timeline(evidence):
             warnings.append({"artifact":name,"reason":f"{omitted} invalid installation records omitted"})
 
     def text_logs(name,data):
-        omitted=0
-        for i,line in enumerate(io.StringIO(data.decode("utf-8",errors="replace")),1):
+        omitted=0;unresolved=0;oversized=0
+        # Parse bounded lines without allocating a second copy of the entire log.
+        for i,raw in enumerate(io.BytesIO(data),1):
+            if len(raw)>MAX_LINE:
+                oversized+=1;continue
+            line=raw.decode("utf-8",errors="replace").rstrip("\r\n")
             first=line.split(maxsplit=1)
             t=timestamp(first[0]) if first else None
             event_type="log_event"
@@ -193,12 +198,22 @@ def build_timeline(evidence):
                         if typ: fields["audit_type"]=typ[1]
                     except (ValueError,OverflowError,OSError):
                         t=None
+            else:
+                auth=auth_line(line)
+                if auth:
+                    if auth["timestamp"] is None:unresolved+=1
+                    add(name,i,event_type,auth["timestamp"],auth["fields"],auth["time_basis"])
+                    continue
             if t:
                 add(name,i,event_type,t,fields)
             else:
                 omitted+=1
         if omitted:
             warnings.append({"artifact":name,"reason":f"{omitted} lines without unambiguous UTC timestamps omitted"})
+        if unresolved:
+            warnings.append({"artifact":name,"reason":f"{unresolved} recognized authentication records retained with unresolved source time"})
+        if oversized:
+            warnings.append({"artifact":name,"reason":f"{oversized} oversized log lines omitted"})
 
     scope=evidence.meta.get("ObservedScope")
     namespace=scope.get("net") if isinstance(scope,dict) else None
@@ -270,15 +285,16 @@ def build_timeline(evidence):
             limited=True
             warnings.append({"reason":"EVTX channel cap reached"})
     else:
+        # Preserve volatile process/socket evidence before high-volume historical logs.
         parse("system/processes.jsonl",linux_process)
-        parse("logs/journal.txt",text_logs)
-        for basename in ("auth.log","secure","syslog","messages","kern.log","audit_audit.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"):
-            parse("logs/classic/"+basename+".tail",text_logs)
-        # Append new event sources after legacy ones; reference IDs are version-specific.
         for name in ("network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"):
             parse(name,linux_socket)
-
         parse("network/socket-owners.jsonl",socket_owners)
+        parse("logs/classic/auth.log.tail",text_logs)
+        parse("logs/classic/secure.tail",text_logs)
+        parse("logs/journal.txt",text_logs)
+        for basename in ("syslog","messages","kern.log","audit_audit.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"):
+            parse("logs/classic/"+basename+".tail",text_logs)
     pids=collections.defaultdict(list)
     for ev in events:
         if ev["type"]=="process":
@@ -326,7 +342,7 @@ def build_timeline(evidence):
             warnings.append({"reason":"correlation cap reached"})
             break
     events.sort(key=lambda e:(e["timestamp"],e["id"]))
-    warnings.append({"reason":"Browser databases and timezone-ambiguous classic logs are not decoded; EVTX and socket ownership are bounded subsets. No absence-of-compromise inference."})
+    warnings.append({"reason":"Browser databases and unrecognized classic logs are not decoded; recognized ambiguous authentication times are observation placeholders only. EVTX and socket ownership are bounded subsets. No absence-of-compromise inference."})
     return {"schema":"artifacthog.timeline/1","analysis_version":__version__,"analysis_limited":limited,"collection_limited":collection_limited,"coverage":coverage,"platform":evidence.info["platform"],"evidence_sha256":evidence.info["input_sha256"],
             "manifest_sha256":evidence.manifest_digest,"collection_status":evidence.meta.get("Status"),
             "digest_compared":bool(evidence.info.get("digest_compared")),"status_validated":evidence.info.get("status_validated") is True,"outcomes":dict(counts),

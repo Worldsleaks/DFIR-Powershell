@@ -62,7 +62,13 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
         win=fixture(windows,extra=extra,meta_extra={"ComputerName":"win-synthetic"})
         lp=[{"path":"/etc/ld.so.preload","mode":"-rw-rw-rw-","uid":1000,"size":4,"sha256":SHA},
             {"path":"/etc/systemd/system/synthetic.service","mode":"Lrwxrwxrwx","symlink_target":"../../../tmp/synthetic.service","uid":0,"size":17}]
+        auth_lines=[f"2026-01-01T10:01:0{i}Z synthetic sshd[{100+i}]: Failed password for demo from 192.0.2.10 port {1200+i} ssh2" for i in range(5)]
+        auth_lines += [f"2026-01-01T10:02:0{i}Z synthetic chpasswd[{200+i}]: pam_unix(chpasswd:chauthtok): password changed for test{i}" for i in range(3)]
+        auth_lines += ["Jan  1 10:02:03 synthetic sudo[300]: demo : PWD=/home/demo ; USER=root ; COMMAND=/tmp/synthetic SYNTHETIC_SECRET"]
+        auth_bytes=("\n".join(auth_lines)+"\n").encode()
         lin=fixture(linux,"Linux",{
+            "logs/classic/auth.log.tail":auth_bytes,
+            "system/processes.jsonl":b'{"pid":10,"ppid":"0","name":"parent"}\n{"pid":11,"ppid":"10","name":"child"}\n{"pid":12,"ppid":"10","name":"synthetic","executable":"/memfd:synthetic (deleted)"}\n',
             "network/proc-tcp.txt":b"sl local_address rem_address st\n0: 0A00000A:04D2 08080808:01BB 01\n",
             "persistence/system-files.jsonl":("\n".join(json.dumps(x) for x in lp)+"\n").encode()},
             architecture="amd64",meta_extra={"ComputerName":"linux-synthetic"})
@@ -83,7 +89,7 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
         with c.database(db) as handle:
             rows=c.finding_rows(handle)
             actual={host:sorted(f["rule_id"] for f in rows if f["host_id"]==host) for host in ("windows","linux","benign")}
-            expected={"windows":["AH-WIN-004","AH-WIN-005"],"linux":["AH-LNX-001","AH-LNX-002","AH-LNX-003","AH-LNX-004"],"benign":[]}
+            expected={"windows":["AH-WIN-004","AH-WIN-005"],"linux":["AH-LNX-001","AH-LNX-002","AH-LNX-003","AH-LNX-004","AH-LNX-005","AH-LNX-006","AH-LNX-007","AH-LNX-008"],"benign":[]}
             require(actual==expected, f"rule ground truth mismatch: {actual}")
             require(all(len(r["sha256"])==64 for f in rows for r in f["references"]), "missing source hashes")
             c.add_ioc(handle,"ip:"+IP,"synthetic exact match")
@@ -125,9 +131,18 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
                                     check=True,capture_output=True,timeout=30)
                 decoded=json.loads(proc.stdout)
                 require(any(e["fields"]["event_id"]==731 for e in decoded["records"]),"frozen native EVTX parser missing fixture")
+            # Exercise the new frozen external-replay CLI with public synthetic
+            # text, not with any external or enterprise evidence.
+            text_source=base/"synthetic-replay.txt"
+            text_source.write_bytes(auth_bytes+b"lrwxrwxrwx 1 root root 0 Jan 1 10:01 /proc/12/exe -> /memfd:synthetic (deleted)\n")
+            replay_out=base/"replay.json"
+            proc=subprocess.run([str(desktop),"linux-replay","--input",str(text_source),"--output",str(replay_out)],timeout=60)
+            require(proc.returncode==2,"external replay must disclose unverified input")
+            replayed=json.loads(replay_out.read_text(encoding="utf-8"))
+            require(replayed["verified_acquisition"] is False and {x["rule_id"] for x in replayed["findings"]}=={"AH-LNX-005","AH-LNX-006","AH-LNX-007","AH-LNX-008"},"frozen Linux replay rules failed")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True)
     return results
 
 def main():
