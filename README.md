@@ -17,14 +17,17 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-**3.16.0** is the first stable suite release line, subject to successful release CI. Download the validated assets from [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases). Collector and independent verifier component versions remain their own release candidates. The suite release gate requires collector/verifier/analyst checks, native Windows/Linux standalone desktop builds, synthetic forensic campaigns, SHA-256 inventories and GitHub build provenance. A stable suite is not enterprise certification; review component limitations and staging requirements.
+[![Stable release](https://img.shields.io/github/v/release/Worldsleaks/ArtifactHog)](https://github.com/Worldsleaks/ArtifactHog/releases/latest)
+[![Native desktop CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml)
+
+**[3.16.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.16.0)** is the first published stable suite release line. All 22 release workflow jobs passed, including native Windows and Linux forensic campaigns and build provenance. Download the 21 validated assets from [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.16.0). Collector and independent verifier component versions remain their own release candidates. The suite release gate requires collector/verifier/analyst checks, native Windows/Linux standalone desktop builds, synthetic forensic campaigns, SHA-256 inventories and GitHub build provenance. A stable suite is not enterprise certification; review component limitations and staging requirements.
 
 | Standalone desktop download | Requirements |
 |---|---|
-| `artifacthog-desktop-windows-amd64.exe` | Windows x64 graphical session, separate trusted Verify executable |
-| `artifacthog-desktop-linux-amd64` | Linux x64 (Ubuntu 22.04 build baseline, glibc >= 2.35), graphical session, separate trusted Verify executable |
+| [`artifacthog-desktop-windows-amd64.exe`](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.0/artifacthog-desktop-windows-amd64.exe) | Windows x64 graphical session, separate trusted Verify executable |
+| [`artifacthog-desktop-linux-amd64`](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.0/artifacthog-desktop-linux-amd64) | Linux x64 (Ubuntu 22.04 build baseline, glibc >= 2.35), graphical session, separate trusted Verify executable |
 
-No installed Python/Tk required for standalone desktop builds. On Linux, run `chmod +x artifacthog-desktop-linux-amd64` after verifying checksums; native OS graphical libraries and a usable executable temporary directory are still required. Other platforms can use the Python source distribution. See [release instructions](RELEASING.md) and [forensic validation campaign](analyst/VALIDATION.md).
+No installed Python/Tk required for standalone desktop builds. On Linux, run `chmod +x artifacthog-desktop-linux-amd64` after verifying checksums; native OS graphical libraries and a usable executable temporary directory are still required. Other platforms can use the Python source distribution. See [release instructions](RELEASING.md) and [forensic validation campaign](analyst/VALIDATION.md). Published records: [Windows validation](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.0/validation-windows-amd64.json) · [Linux validation](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.0/validation-linux-amd64.json) · [SHA256SUMS](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.0/SHA256SUMS).
 
 ## 3.15 — Microsoft Sentinel and Defender XDR
 
