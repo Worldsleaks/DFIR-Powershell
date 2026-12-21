@@ -61,7 +61,11 @@ func collectDirectoryMetadata(ctx context.Context,root string,w io.Writer,limit 
         info,err:=entry.Info()
         if err!=nil{skipped++;continue}
         row:=map[string]any{"path":filepath.Join(root,entry.Name()),"size":info.Size(),"mode":info.Mode().String(),"mtime_utc":info.ModTime().UTC().Format(time.RFC3339Nano),"kind":"file_metadata"}
-        if st,ok:=info.Sys().(*syscall.Stat_t);ok{row["uid"]=st.Uid;row["gid"]=st.Gid}
+        if st,ok:=info.Sys().(*syscall.Stat_t);ok{
+            row["uid"]=st.Uid;row["gid"]=st.Gid;row["inode"]=st.Ino;row["device"]=uint64(st.Dev);row["hard_links"]=uint64(st.Nlink)
+            row["ctime_utc"]=time.Unix(int64(st.Ctim.Sec),int64(st.Ctim.Nsec)).UTC().Format(time.RFC3339Nano)
+            row["atime_utc"]=time.Unix(int64(st.Atim.Sec),int64(st.Atim.Nsec)).UTC().Format(time.RFC3339Nano)
+        }
         if err=enc.Encode(row);err!=nil{return "",err}
     }
     detail:=fmt.Sprintf("shallow live metadata, entries=%d, unreadable=%d, limit=%d",len(entries),skipped,limit)

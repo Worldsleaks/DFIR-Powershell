@@ -160,8 +160,17 @@ func (c *collector) file(name,source string){
 		f,err:=openRegular(source)
 		if err!=nil { return "",err }
 		defer f.Close()
-		_,err=io.Copy(w,f)
-		return "live snapshot; not a point-in-time image",err
+		before,err:=f.Stat();if err!=nil{return "",err}
+		n,err:=io.Copy(w,f)
+		detail:="live snapshot; not a point-in-time image"
+		if err!=nil{return detail,err}
+		after,err:=f.Stat();if err!=nil{return detail,err}
+		// procfs pseudo-files commonly report size zero; do not compare their
+		// logical output length with st_size. Ordinary files must stay stable.
+		if before.Size()>0 && (n!=before.Size() || before.Size()!=after.Size() || !before.ModTime().Equal(after.ModTime())){
+			return joinDetail(detail,"source changed or length differed while reading"),errIncomplete
+		}
+		return detail,nil
 	})
 }
 

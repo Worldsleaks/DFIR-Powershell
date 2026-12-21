@@ -158,3 +158,10 @@ func TestStatusSemanticChecks(t *testing.T) {
         })
     }
 }
+
+func TestDuplicateOutcomeRejected(t *testing.T) {
+    status:=[]byte("Artifact,Source,Status,StartedUtc,EndedUtc,Bytes,Detail\na.txt,fixture,Collected,2026-01-01T00:00:00Z,2026-01-01T00:00:01Z,4,\nA.txt,fixture,Collected,2026-01-01T00:00:00Z,2026-01-01T00:00:01Z,4,\n")
+    r:=report{outcomes:map[string]int64{"Collected":2}}
+    want:=map[string]entry{"a.txt":{size:4},"A.txt":{size:4}}
+    if err:=validateStatus(status,want,&r);err==nil{t.Fatal("duplicate case alias accepted")}
+}

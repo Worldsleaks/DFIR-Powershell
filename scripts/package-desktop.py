@@ -40,6 +40,8 @@ def main():
             or validation["scenarios"][-1].get("ai_review_checked") is not True
             or validation["scenarios"][-1].get("registry_corpus_checked") is not True
             or validation["scenarios"][-1].get("additional_corroboration_checked") is not True
+            or validation["scenarios"][-1].get("evidence_quality_checked") is not True
+            or validation["scenarios"][-1].get("lnk_header_checked") is not True
             or validation["scenarios"][-1].get("ai_export_checked") is not True):
         raise ValueError("native forensic campaign did not pass")
     a.output.mkdir()

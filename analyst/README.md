@@ -1,4 +1,7 @@
-# ArtifactHog Analyst — 3.27.0
+# ArtifactHog Analyst — 3.31.0
+
+[Evidence Quality & AI Intelligence operator guide](EVIDENCE_QUALITY_GUIDE.md) — collection gaps, clock indexes, Windows native LNK header and enterprise metadata.
+
 
 Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
 

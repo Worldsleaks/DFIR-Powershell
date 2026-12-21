@@ -184,13 +184,17 @@ class Evidence:
                 raise EvidenceIntegrityError("invalid acquisition metadata")
             if self.meta.get("Platform", "Windows" if "PowerShellVersion" in self.meta else "") != self.info.get("platform"):
                 raise ValueError("metadata platform differs from verifier")
-            status_reader=csv.DictReader(io.StringIO(self.read("acquisition-status.csv", 4*1024**2).decode("utf-8-sig"), newline=""))
+            status_reader=csv.DictReader(io.StringIO(self.read("acquisition-status.csv", 16*1024**2).decode("utf-8-sig"), newline=""))
             if status_reader.fieldnames != ["Artifact","Source","Status","StartedUtc","EndedUtc","Bytes","Detail"]:
                 raise EvidenceIntegrityError("invalid acquisition status header")
             self.status = []
+            status_names=set()
             for row in status_reader:
                 if len(self.status)>=MAX_FILES or None in row or any(v is None for v in row.values()):
                     raise EvidenceIntegrityError("malformed or oversized acquisition status")
+                name=safe_name(row["Artifact"].replace("\\","/")).casefold()
+                if name in status_names:raise EvidenceIntegrityError("duplicate or ambiguous acquisition outcome path")
+                status_names.add(name)
                 self.status.append(row)
         except (zipfile.BadZipFile,RuntimeError,EOFError) as exc:
             self.close()

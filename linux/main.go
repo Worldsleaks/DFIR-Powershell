@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "2.8.0-rc.1"
+const version = "2.9.0-rc.1"
 const mib int64 = 1024 * 1024
 
 type config struct {
@@ -174,6 +174,15 @@ func run(parent context.Context,cfg config) (int, error) {
 	if err := writeStatuses(root, c.results); err != nil { return 1, err }
 	counts := make(map[string]int)
 	for _, result := range c.results { counts[result.Status]++ }
+    gaps:=[]map[string]string{}
+    for _,r:=range c.results {
+        if r.Status!="Collected" {gaps=append(gaps,map[string]string{"artifact":r.Artifact,"status":r.Status})}
+    }
+    if err:=writeJSON(filepath.Join(root,"collection-summary.json"),map[string]any{
+        "schema":"artifacthog.collection_summary/1","platform":"Linux","outcomes":counts,
+        "review_required":gaps,"notice":"Live acquisition outcomes only; missing, skipped or empty sources do not establish absence of activity.",
+        "status_file":"acquisition-status.csv","catalog":"artifact-catalog.json",
+    });err!=nil{return 1,err}
 	partial := counts["Failed"] > 0 || counts["Partial"] > 0
 	status := "CompletedWithRecordedOutcomes"
 	if partial { status = "Partial" }

@@ -95,6 +95,10 @@ try {
         [IO.Directory]::Delete($junction)
     }
     Assert-ArtifactHogTest (Test-Path -LiteralPath $outsideFile -PathType Leaf) 'Junction target must remain untouched.'
+    $inventory=Join-Path $testRoot 'fixture-inventory.csv'
+    Save-ArtifactHogFileInventory -Directory (Join-Path $one 'Synthetic') -Destination $inventory
+    $rows=@(Import-Csv -LiteralPath $inventory)
+    Assert-ArtifactHogTest ($rows.Count -gt 0 -and $rows[0].CreationUtc -and $rows[0].LastAccessUtc) 'Directory metadata must include distinct creation and access timestamps.'
     $utc=[DateTime]::SpecifyKind([DateTime]::new(2026,1,1,10,0,0),[DateTimeKind]::Utc)
     Assert-ArtifactHogTest ((ConvertTo-ArtifactHogUtcTimestamp $utc) -eq '2026-01-01T10:00:00.0000000Z') 'UTC export must be invariant.'
     $offset=[DateTimeOffset]::new(2026,1,1,12,0,0,[TimeSpan]::FromHours(2))

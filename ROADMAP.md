@@ -126,3 +126,20 @@ Candidates are not disk/memory images, completeness guarantees, exhaustive detec
 
 - [x] Stable v3.27.0 published after all 22 validation/publication jobs passed (integrated 3.23.1–3.27.0, not separate tags).
 - [ ] Wider real-world corpus, alternative registry layouts, compressed checksum variants, cross-platform ESENT/XPRESS, independently authorized enterprise lab/tenant validation.
+
+## 3.27.1–3.31.0 — Evidence Quality & AI Intelligence
+
+Integrated implementation: see [scope and operator guide](analyst/EVIDENCE_QUALITY_GUIDE.md).
+
+| Milestone | Implemented scope |
+|---|---|
+| 3.27.1 | Resource/metadata integrity and clock hotfixes |
+| 3.28.0 | Per-source outcomes, quality matrix, repeat-acquisition comparison |
+| 3.29.0 | Windows metadata and selected native LNK header |
+| 3.30.0 | Linux enterprise runtime/app metadata and mutation handling |
+| 3.31.0 | AI gap/clock indexes, precise citations, bilingual prompts |
+
+Next: complete native JumpList/UserAssist/BAM/DAM and Windows journal acquisition,
+approved filesystem ACL/xattr metadata, resumable acquisition with verified
+checkpoints; 3.32 adaptive IR, 3.33 multi-host investigation, 3.34 ChronoForge,
+3.35 governance, 3.36 enterprise validation, 4.0 stable after measured coverage.

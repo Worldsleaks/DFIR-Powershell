@@ -30,13 +30,14 @@ func rotationNames(source string,limit int)([]string,bool,error){
     if enumerationLimited {entries=entries[:10000]}
     type item struct{name string; order int; modified time.Time}
     var matches []item
+    unreadable:=false
     for _,entry:=range entries{
         if !strings.HasPrefix(entry.Name(),base) {continue}
         suffix:=strings.TrimPrefix(entry.Name(),base)
         n:=numericRotation.FindStringSubmatch(suffix)
         d:=dateRotation.FindStringSubmatch(suffix)
         if n==nil && d==nil {continue}
-        info,e:=entry.Info();if e!=nil{continue}
+        info,e:=entry.Info();if e!=nil{unreadable=true;continue}
         if !info.Mode().IsRegular(){continue}
         rank:=1000
         if n!=nil {rank,_=strconv.Atoi(n[1])}
@@ -47,7 +48,7 @@ func rotationNames(source string,limit int)([]string,bool,error){
         if !matches[i].modified.Equal(matches[j].modified){return matches[i].modified.After(matches[j].modified)}
         return matches[i].name<matches[j].name
     })
-    limited:=enumerationLimited || len(matches)>limit
+    limited:=enumerationLimited || unreadable || len(matches)>limit
     if len(matches)>limit{matches=matches[:limit]}
     names:=make([]string,0,len(matches))
     for _,m:=range matches{names=append(names,filepath.Join(dir,m.name))}
@@ -58,7 +59,7 @@ func (c *collector) collectRotated(source string,limit int){
     coverage:=filepath.Join("logs","rotated",label+".coverage")
     paths,limited,err:=rotationNames(source,limit)
     if err!=nil{c.skip(coverage,source,"Unavailable","rotation enumeration failed");return}
-    if len(paths)==0{c.skip(coverage,source,"NoData","no supported numeric/date rotations");return}
+    if len(paths)==0{if limited{c.skip(coverage,source,"Partial","rotation enumeration incomplete")}else{c.skip(coverage,source,"NoData","no supported numeric/date rotations")};return}
     if limited{c.skip(coverage,source,"Partial",fmt.Sprintf("rotation count cap=%d",limit))}
     for _,path:=range paths{
         name:=filepath.Join("logs","rotated",strings.ReplaceAll(strings.TrimPrefix(path,"/var/log/"),"/","_"))

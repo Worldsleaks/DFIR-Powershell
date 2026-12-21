@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.7.0-rc.1).
+    ArtifactHog - Windows DFIR triage collector (2.8.0-rc.1).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -17,6 +17,9 @@
 .PARAMETER IncludeBrowserHistory
     Include current-account browser history snapshots (may contain personal data).
     No credentials, cookies, session data, keys, or browser caches are collected.
+.PARAMETER IncludeUserArtifactMetadata
+    Opt in to current-account LNK/JumpList file metadata and UserAssist value names/types only.
+    Filenames can be personal data; no link resolution or raw UserAssist values.
 .EXAMPLE
     .\ArtifactHog.ps1 -OutputPath E:\Evidence -CaseId IR-1234
 #>
@@ -36,6 +39,7 @@ param(
     [switch]$IncludeCommandLines,
     [switch]$IncludePrefetchFiles,
     [switch]$IncludeNativeExecutionFiles,
+    [switch]$IncludeUserArtifactMetadata,
     [ValidateSet('General','Cryptomining','Ssh-Intrusion','Web-Compromise','Ransomware','Custom')][string]$IncidentProfile = 'General',
     [string[]]$ArtifactGroups = @()
 )
@@ -80,8 +84,18 @@ function Get-ArtifactHogIncidentGroups {
 }
 
 # Fixed directories, shallow file metadata only. Never traverse reparse points.
+function Assert-ArtifactHogRegularAncestry {
+    param([string]$Path)
+    $item=Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    for ($current=$item; $null -ne $current; ) {
+        if ($current.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Reparse source or ancestor refused'}
+        if ($current.PSIsContainer) {$current=$current.Parent} else {$current=$current.Directory}
+    }
+}
+
 function Save-ArtifactHogFileInventory {
     param([string]$Directory,[string]$Destination,[string]$Filter='*',[hashtable]$Policy)
+    Assert-ArtifactHogRegularAncestry $Directory
     $base=Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
     if (-not $base.PSIsContainer -or ($base.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe or unavailable inventory directory.' }
     $rows=[Collections.Generic.List[object]]::new()
@@ -90,11 +104,51 @@ function Save-ArtifactHogFileInventory {
         if ($rows.Count -ge 5000 -or (Get-ArtifactHogStopReason $Policy)) { $limited=$true;break }
         try {
             $entry=Get-Item -LiteralPath $item -Force -ErrorAction Stop
-            $rows.Add([pscustomobject]@{Name=$entry.Name;Length=if ($entry.PSIsContainer) {$null} else {$entry.Length};LastWriteUtc=$entry.LastWriteTimeUtc.ToString('o');Attributes=[string]$entry.Attributes})
+            $rows.Add([pscustomobject]@{Name=$entry.Name;Length=if ($entry.PSIsContainer) {$null} else {$entry.Length};LastWriteUtc=$entry.LastWriteTimeUtc.ToString('o');CreationUtc=$entry.CreationTimeUtc.ToString('o');LastAccessUtc=$entry.LastAccessTimeUtc.ToString('o');Attributes=[string]$entry.Attributes})
         } catch { $limited=$true;break }
     }
     if ($rows.Count) {$rows | Export-Csv -LiteralPath $Destination -NoTypeInformation -Encoding UTF8 -ErrorAction Stop}
     if ($limited) {throw 'Shallow inventory incomplete: record cap, cancellation or unreadable entry.'}
+}
+
+# Selected registry value names and types only; no binary payloads, hive
+# dumps, command arguments, or registry modifications. Value names can be
+# personal paths; this collector is explicitly opt-in.
+function Save-ArtifactHogRegistryNameInventory {
+    param([hashtable[]]$Sources,[string]$Destination,[hashtable]$Policy,[switch]$CountSubkey)
+    $rows=[Collections.Generic.List[object]]::new()
+    $remaining=4096;$incomplete=$false;$available=0
+    foreach ($source in $Sources) {
+        if (Get-ArtifactHogStopReason $Policy) {$incomplete=$true;break}
+        if (-not (Test-Path -LiteralPath $source.Path)) {continue}
+        $key=$null
+        try {
+            $key=Get-Item -LiteralPath $source.Path -ErrorAction Stop
+            $available++
+            if ($key.SubKeyCount -gt 128) {$incomplete=$true;continue}
+            foreach ($childName in $key.GetSubKeyNames()) {
+                if ($remaining -le 0 -or (Get-ArtifactHogStopReason $Policy)) {$incomplete=$true;break}
+                $child=$null;$values=$null
+                try {
+                    $child=$key.OpenSubKey($childName,$false)
+                    if ($null -eq $child) {$incomplete=$true;continue}
+                    $values=if ($CountSubkey) {$child.OpenSubKey('Count',$false)} else {$child}
+                    if ($null -eq $values) {continue}
+                    if ($values.ValueCount -gt $remaining) {$incomplete=$true;continue}
+                    foreach ($valueName in $values.GetValueNames()) {
+                        if ($remaining -le 0 -or (Get-ArtifactHogStopReason $Policy)) {$incomplete=$true;break}
+                        $remaining--
+                        $rows.Add([pscustomobject]@{SourceFamily=$source.Label;RegistryGroup=$childName;ValueName=$valueName;ValueType=[string]$values.GetValueKind($valueName)})
+                    }
+                } catch {$incomplete=$true} finally {
+                    if ($CountSubkey -and $null -ne $values) {$values.Dispose()}
+                    if ($null -ne $child) {$child.Dispose()}
+                }
+            }
+        } catch {$incomplete=$true} finally {if ($null -ne $key) {$key.Dispose()}}
+    }
+    if ($rows.Count) {$rows | Export-Csv -LiteralPath $Destination -NoTypeInformation -Encoding UTF8 -ErrorAction Stop}
+    if ($incomplete -or $available -eq 0) {throw 'Registry metadata unavailable, interrupted or exceeds record policy'}
 }
 
 function Save-ArtifactHogExecutionAvailability {
@@ -121,6 +175,7 @@ function Save-ArtifactHogExecutionAvailability {
 # Do not follow reparse entries, traverse other directories, or read raw volumes.
 function Copy-ArtifactHogBoundedFile {
     param([string]$Source,[string]$Destination,[hashtable]$Policy,[long]$Limit=16MB)
+    Assert-ArtifactHogRegularAncestry $Source
     $item=Get-Item -LiteralPath $Source -Force -ErrorAction Stop
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Not a regular source file'}
     $cap=[Math]::Min([long]$Limit,[Math]::Min([long]$Policy.MaxArtifact,[long]($Policy.MaxTotal-$Policy.Bytes)))
@@ -469,6 +524,7 @@ function Invoke-ArtifactHogCollection {
         [switch]$CommandLines,
         [switch]$PrefetchFiles,
         [switch]$NativeExecutionFiles,
+        [switch]$UserArtifactMetadata,
         [string]$Incident='General',
         [string[]]$Groups=@(),
         [hashtable]$Policy
@@ -509,11 +565,13 @@ function Invoke-ArtifactHogCollection {
         'Microsoft-Windows-WinRM/Operational', 'Microsoft-Windows-CodeIntegrity/Operational',
         'Microsoft-Windows-Bits-Client/Operational', 'Microsoft-Windows-SMBServer/Operational',
         'Microsoft-Windows-SMBClient/Connectivity', 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall',
-        'Microsoft-Windows-AppLocker/EXE and DLL', 'Microsoft-Windows-AppLocker/MSI and Script', 'Windows PowerShell')
+        'Microsoft-Windows-AppLocker/EXE and DLL', 'Microsoft-Windows-AppLocker/MSI and Script', 'Windows PowerShell',
+        'Microsoft-Windows-Ntfs/Operational','Microsoft-Windows-GroupPolicy/Operational','Microsoft-Windows-User Profile Service/Operational')
     $priority = @('Security','System')
     if ('sessions' -in $selectedGroups) {$priority += @('Microsoft-Windows-TerminalServices-LocalSessionManager/Operational','Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational','Microsoft-Windows-WinRM/Operational')}
     if ('execution' -in $selectedGroups) {$priority += @('Microsoft-Windows-Windows Defender/Operational','Microsoft-Windows-Sysmon/Operational','Microsoft-Windows-PowerShell/Operational','Microsoft-Windows-TaskScheduler/Operational')}
     if ('web' -in $selectedGroups) {$priority += @('Application','Microsoft-Windows-Windows Defender/Operational','Microsoft-Windows-Sysmon/Operational')}
+    $priority = @($priority | Select-Object -Unique)
     $channels = @($priority + @($channels | Where-Object {$_ -notin $priority}))
     $eventSkip = if ($NoEventLogs) { 'Disabled by operator' } else { '' }
     $channelList = @()
@@ -540,6 +598,67 @@ function Invoke-ArtifactHogCollection {
             if (-not (Test-Path -LiteralPath $dest -PathType Leaf)) { throw 'EVTX export did not create an output file.' }
         }))
     }
+
+    # Per-channel log retention metadata, not proof of continuous coverage.
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Event Log Coverage.csv' -Source 'Selected event log configuration' -RequiresCommand Get-WinEvent -SkipReason $eventSkip -Action {
+        param($dest)
+        $rows=[Collections.Generic.List[object]]::new();$incomplete=$false
+        foreach ($channel in $channels) {
+            if (Get-ArtifactHogStopReason $Policy) {$incomplete=$true;break}
+            try {
+                if (-not $listError -and $channel -notin $channelList) {
+                    $rows.Add([pscustomobject]@{LogName=$channel;Availability='NotInstalled';IsEnabled=$null;RecordCount=$null;OldestRecordNumber=$null;FileSize=$null;MaximumSizeInBytes=$null;LogMode=$null;LastWriteUtc=$null})
+                    continue
+                }
+                $entry=Get-WinEvent -ListLog $channel -Force -ErrorAction Stop
+                $rows.Add([pscustomobject]@{LogName=$channel;Availability='Present';IsEnabled=$entry.IsEnabled;RecordCount=$entry.RecordCount;OldestRecordNumber=$entry.OldestRecordNumber;FileSize=$entry.FileSize;MaximumSizeInBytes=$entry.MaximumSizeInBytes;LogMode=[string]$entry.LogMode;LastWriteUtc=(ConvertTo-ArtifactHogUtcTimestamp $entry.LastWriteTime)})
+            } catch {
+                $incomplete=$true
+                $rows.Add([pscustomobject]@{LogName=$channel;Availability='UnavailableOrDenied';IsEnabled=$null;RecordCount=$null;OldestRecordNumber=$null;FileSize=$null;MaximumSizeInBytes=$null;LogMode=$null;LastWriteUtc=$null})
+            }
+        }
+        if ($rows.Count) {$rows | Export-Csv -LiteralPath $dest -NoTypeInformation -Encoding UTF8 -ErrorAction Stop}
+        if ($incomplete) {throw 'One or more channel configurations were unavailable or interrupted'}
+    }))
+
+    # Additional bounded metadata only; no LNK resolution, task XML or JumpList content.
+    $inventorySources=@(
+        @{Name='Machine Startup Inventory';Path=(Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup');Filter='*';User=$false},
+        @{Name='Task File Inventory';Path=(Join-Path $env:SystemRoot 'System32\Tasks');Filter='*';User=$false}
+    )
+    if ($env:APPDATA) {
+        $recent=Join-Path $env:APPDATA 'Microsoft\Windows\Recent'
+        $inventorySources+=@(
+            @{Name='Recent Link Inventory';Path=$recent;Filter='*.lnk';User=$true},
+            @{Name='Automatic JumpList Inventory';Path=(Join-Path $recent 'AutomaticDestinations');Filter='*.automaticDestinations-ms';User=$true},
+            @{Name='Custom JumpList Inventory';Path=(Join-Path $recent 'CustomDestinations');Filter='*.customDestinations-ms';User=$true}
+        )
+    } else {
+        foreach ($name in @('Recent Link Inventory','Automatic JumpList Inventory','Custom JumpList Inventory')) {
+            $inventorySources+=@{Name=$name;Path='';Filter='*';User=$true}
+        }
+    }
+    foreach ($item in $inventorySources) {
+        $inventorySkip=if ($item.User -and -not $UserArtifactMetadata) {'Explicit current-account user metadata opt-in required'} elseif (-not $item.Path) {'Current-account directory unavailable'} elseif (-not $item.User -and $Policy.Profile -eq 'Quick') {'Quick excludes supplementary metadata'} else {''}
+        $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath ('System Information\'+$item.Name+'.csv') -Source 'Fixed shallow metadata; filenames may contain personal data' -SkipReason $inventorySkip -Action {
+            param($dest);Save-ArtifactHogFileInventory -Directory $item.Path -Destination $dest -Filter $item.Filter -Policy $Policy
+        }))
+    }
+
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\BAM DAM Inventory.csv' -Source 'Selected BAM/DAM registry value names and types only' -SkipReason $(if (-not $NativeExecutionFiles) {'Explicit native execution opt-in required'}) -Action {
+        param($dest)
+        $sources=@(
+            @{Label='BAMState';Path='HKLM:\SYSTEM\CurrentControlSet\Services\bam\State\UserSettings'},
+            @{Label='BAMLegacy';Path='HKLM:\SYSTEM\CurrentControlSet\Services\bam\UserSettings'},
+            @{Label='DAMState';Path='HKLM:\SYSTEM\CurrentControlSet\Services\dam\State\UserSettings'},
+            @{Label='DAMLegacy';Path='HKLM:\SYSTEM\CurrentControlSet\Services\dam\UserSettings'}
+        )
+        Save-ArtifactHogRegistryNameInventory -Sources $sources -Destination $dest -Policy $Policy
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\UserAssist Inventory.csv' -Source 'Current-account UserAssist value names and types only' -SkipReason $(if (-not $UserArtifactMetadata) {'Explicit current-account user metadata opt-in required'}) -Action {
+        param($dest)
+        Save-ArtifactHogRegistryNameInventory -Sources @(@{Label='UserAssist';Path='HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist'}) -Destination $dest -Policy $Policy -CountSubkey
+    }))
 
     $pfCoverage='Native Windows/Prefetch-coverage'
     if ($PrefetchFiles -and -not (Get-ArtifactHogStopReason $Policy)) {
@@ -724,13 +843,17 @@ function Invoke-ArtifactHogCollection {
         $sourceSkip = if ($browserSkip) { $browserSkip } elseif (-not $source) { 'Current-account profile location unavailable' } else { '' }
         $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path "Browsers\$browser" 'History') -Source $source -SkipReason $sourceSkip -Action {
             param($dest)
-            if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $dest -ErrorAction Stop }
+            if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-ArtifactHogBoundedFile -Source $source -Destination $dest -Policy $Policy -Limit 512MB }
         }))
     }
     $firefoxRoot = if ($env:APPDATA) { Join-Path $env:APPDATA 'Mozilla\Firefox\Profiles' }
     if ($BrowserHistory -and $firefoxRoot) {
         try {
-            $profiles = if (Test-Path -LiteralPath $firefoxRoot -PathType Container) { @(Get-ChildItem -LiteralPath $firefoxRoot -Directory -ErrorAction Stop) } else { @() }
+            $profiles = if (Test-Path -LiteralPath $firefoxRoot -PathType Container) {
+                Assert-ArtifactHogRegularAncestry $firefoxRoot
+                @([IO.Directory]::EnumerateDirectories($firefoxRoot) | Select-Object -First 65 | ForEach-Object {Get-Item -LiteralPath $_ -Force -ErrorAction Stop})
+            } else { @() }
+            if (@($profiles).Count -gt 64) {throw 'Firefox profile enumeration exceeds policy (64 profiles)'}
             if (@($profiles).Count -eq 0) {
                 $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'Browsers\Firefox\profiles.txt' -Source $firefoxRoot -Action {}))
             }
@@ -738,7 +861,7 @@ function Invoke-ArtifactHogCollection {
                 $source = Join-Path $profile.FullName 'places.sqlite'
                 $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path "Browsers\Firefox\$($profile.Name)" 'places.sqlite') -Source $source -Action {
                     param($dest)
-                    if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-Item -LiteralPath $source -Destination $dest -ErrorAction Stop }
+                    if (Test-Path -LiteralPath $source -PathType Leaf) { Copy-ArtifactHogBoundedFile -Source $source -Destination $dest -Policy $Policy -Limit 512MB }
                 }))
             }
         } catch {
@@ -756,11 +879,20 @@ function Invoke-ArtifactHogCollection {
         $results.Add([pscustomobject][ordered]@{Artifact='acquisition-control';Source='policy';Status='Partial';StartedUtc=$now;EndedUtc=$now;Bytes=$null;Detail=$stop})
     }
     $results | Export-Csv -LiteralPath (Join-Path $root 'acquisition-status.csv') -NoTypeInformation -Encoding UTF8
+    $summaryOutcomes=[ordered]@{}
+    foreach ($group in ($results | Group-Object Status)) {$summaryOutcomes[$group.Name]=$group.Count}
+    Save-ArtifactHogJson -Destination (Join-Path $root 'collection-summary.json') -Data ([ordered]@{
+        schema='artifacthog.collection_summary/1';platform='Windows'
+        outcomes=$summaryOutcomes
+        review_required=@($results | Where-Object Status -ne 'Collected' | Select-Object @{Name='artifact';Expression={$_.Artifact}},@{Name='status';Expression={$_.Status}})
+        notice='Live acquisition outcomes only; missing, skipped or empty sources do not establish absence of activity.'
+        status_file='acquisition-status.csv';catalog='artifact-catalog.json'
+    })
     $failures = @($results | Where-Object { $_.Status -in @('Failed','Partial') }).Count
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.7.0-rc.1'
+        Version = '2.8.0-rc.1'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier
@@ -784,6 +916,7 @@ function Invoke-ArtifactHogCollection {
         CommandLinesEnabled = [bool]$CommandLines
         PrefetchFilesEnabled = [bool]$PrefetchFiles
         NativeExecutionFilesEnabled = [bool]$NativeExecutionFiles
+        UserArtifactMetadataEnabled = [bool]$UserArtifactMetadata
         CollectionCancelled = [bool]$stop
         Limits = @{MaxArtifactBytes=$Policy.MaxArtifact; MaxTotalBytes=$Policy.MaxTotal; CollectionDurationSeconds=$Policy.Duration; EventLogHours=$Policy.Hours; SoftByteTargets=$true}
         OutputBytes = $Policy.Bytes
@@ -812,7 +945,7 @@ function Invoke-ArtifactHogCollection {
 if ($MyInvocation.InvocationName -ne '.') {
     try {
         $policy = New-ArtifactHogPolicy -Profile $Profile -Total $MaxTotalMiB -Artifact $MaxArtifactMiB -Duration $MaxDurationSeconds -Hours $EventLogHours -CancelFile $CancelFile
-        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -PrefetchFiles:$IncludePrefetchFiles -NativeExecutionFiles:$IncludeNativeExecutionFiles -Incident $IncidentProfile -Groups $ArtifactGroups -Policy $policy)
+        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -PrefetchFiles:$IncludePrefetchFiles -NativeExecutionFiles:$IncludeNativeExecutionFiles -UserArtifactMetadata:$IncludeUserArtifactMetadata -Incident $IncidentProfile -Groups $ArtifactGroups -Policy $policy)
     } catch {
         Write-Error -ErrorRecord $_ -ErrorAction Continue
         Write-Warning 'ArtifactHog did not complete successfully. Any evidence directory or partial archive has been retained.'
