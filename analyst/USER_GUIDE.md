@@ -341,3 +341,7 @@ and [security policy](https://github.com/Worldsleaks/ArtifactHog/blob/main/SECUR
 See [Microsoft Sentinel and Defender XDR](MICROSOFT_GUIDE.md) for read-only approved IOC pivots and [forensic validation](VALIDATION.md) for the synthetic native campaign and its limitations. The [desktop guide](GUI_GUIDE.md) covers standalone Windows/Linux x64 executables and bilingual reports.
 
 See [Linux replay guide](LINUX_REPLAY_GUIDE.md) for maintenance improvements and offline external log replay.
+
+## Collection-only and raw individual artifact review
+
+See [artifact workflow guide](ARTIFACT_GUIDE.md) for standalone collection, catalog selection, privacy review, and optional desktop analysis.

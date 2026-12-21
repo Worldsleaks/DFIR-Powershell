@@ -12,6 +12,7 @@ import zipfile
 
 from artifacthog_analysis import __version__, casework as c
 from artifacthog_analysis.gui_backend import Workspace
+from artifacthog_analysis.artifact_catalog import load_inventory, review_copy
 from test_timeline import fixture, digest
 
 SERVICE = "System Information/Services.csv"
@@ -140,9 +141,16 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require(proc.returncode==2,"external replay must disclose unverified input")
             replayed=json.loads(replay_out.read_text(encoding="utf-8"))
             require(replayed["verified_acquisition"] is False and {x["rule_id"] for x in replayed["findings"]}=={"AH-LNX-005","AH-LNX-006","AH-LNX-007","AH-LNX-008"},"frozen Linux replay rules failed")
+            # Exercise the frozen catalog CLI and a raw single-file copy with independently verified bytes.
+            proc=subprocess.run([str(desktop),"catalog",str(windows),"--verifier",str(verifier),"--sha256",sources[0][1]],check=True,capture_output=True,timeout=60)
+            catalog=json.loads(proc.stdout)
+            require(any(a["path"]==SERVICE for a in catalog["artifacts"]) and catalog["digest_compared"],"frozen catalog failed")
+            copy=base/"review-copy"
+            subprocess.run([str(desktop),"catalog",str(windows),"--verifier",str(verifier),"--sha256",sources[0][1],"--select",SERVICE,"--output",str(copy),"--acknowledge-raw"],check=True,timeout=60)
+            require(sha(copy/"artifact.csv")==sha(windows/SERVICE),"frozen review copy differs")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True)
     return results
 
 def main():

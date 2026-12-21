@@ -1,6 +1,6 @@
 # ArtifactHog Linux — live-triage collector
 
-Version: **2.5.0-rc.1** (release candidate)
+Version: **2.5.0-rc.2** (release candidate)
 
 ArtifactHog Linux is a standalone, locally executed ELF collector for authorized enterprise Linux incident response. It uses Go's standard library and static builds (CGO disabled); no Go runtime, Python, Bash, package installation or agent is needed on the target. Optional native commands provide richer evidence when present.
 
@@ -155,3 +155,7 @@ Limits: configured PID cap, 100,000 inspected descriptors globally, 4,096 per PI
 unavailable or changed processes and reached caps are reported as partial.
 PID/inode reuse and non-atomic capture prevent definitive attribution. The
 analyst independently correlates matching namespace/inode and PID/start ticks.
+
+## Collection-only workflow
+
+Use `--artifacts-only` (alias of `--skip-archive`). The sealed directory always retains original artifacts separately and an `artifact-catalog.json` with SHA-256, byte count, format, outcome and required privacy review. See [individual artifact guide](../analyst/ARTIFACT_GUIDE.md). No desktop or API connection is required.

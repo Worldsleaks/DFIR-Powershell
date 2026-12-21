@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.4.0-rc.2).
+    ArtifactHog - Windows DFIR triage collector (2.4.0-rc.3).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -24,7 +24,7 @@
 param(
     [ValidateNotNullOrEmpty()][string]$OutputPath = (Get-Location).Path,
     [ValidateLength(0, 256)][string]$CaseId = '',
-    [switch]$SkipArchive,
+    [Alias('ArtifactsOnly')][switch]$SkipArchive,
     [switch]$SkipEventLogs,
     [switch]$IncludeBrowserHistory,
     [ValidateSet('Quick','Standard','Deep')][string]$Profile = 'Standard',
@@ -244,6 +244,32 @@ function Get-ArtifactHogManifest {
             SHA256 = $hash
         }
     }
+}
+
+function New-ArtifactHogCatalog {
+    param([string]$Root, [object[]]$Records, [object[]]$Outcomes)
+    $path = Join-Path $Root 'artifact-catalog.json'
+    if (Test-Path -LiteralPath $path) { throw 'Refusing to overwrite catalog.' }
+    $states = @{}
+    foreach ($row in $Outcomes) { $states[$row.Artifact] = $row.Status }
+    $artifacts = @(foreach ($row in $Records) {
+        $extension = [IO.Path]::GetExtension($row.Path).ToLowerInvariant()
+        $format = switch ($extension) {
+            '.json' {'json'}; '.jsonl' {'jsonl'}; '.csv' {'csv'}
+            '.txt' {'text'}; '.tail' {'text'}; '.log' {'text'}
+            '.evtx' {'evtx'}; default {'binary-or-unknown'}
+        }
+        $category = if ($row.Path.Contains('/')) { $row.Path.Split('/')[0] } else { 'acquisition' }
+        $status = if ($states.ContainsKey($row.Path)) { $states[$row.Path] } else { 'Metadata' }
+        [ordered]@{path=$row.Path; bytes=[long]$row.Bytes; sha256=$row.SHA256.ToLowerInvariant();
+            format=$format; category=$category; status=$status; review_required=$true}
+    })
+    $catalog = [ordered]@{schema='artifacthog.artifact_catalog/1'; platform='Windows';
+        notice='Raw forensic evidence may contain personal data, internal identifiers or secrets. Review and minimize each copy before sending it to an approved AI or third party. No automatic transfer or redaction. Hashes describe the original bytes, not redacted copies.';
+        manifest='manifest.sha256.csv'; status_file='acquisition-status.csv'; artifacts=$artifacts}
+    Save-ArtifactHogJson -Destination $path -Data $catalog
+    [pscustomobject][ordered]@{Path='artifact-catalog.json'; Bytes=(Get-Item -LiteralPath $path).Length;
+        SHA256=(Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash}
 }
 
 function Test-ArtifactHogArchive {
@@ -518,7 +544,7 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.4.0-rc.2'
+        Version = '2.4.0-rc.3'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier
@@ -545,12 +571,15 @@ function Invoke-ArtifactHogCollection {
     Save-ArtifactHogJson -Destination (Join-Path $root 'acquisition.json') -Data $metadata
     Write-ArtifactHogLog -Root $root -Message ('[INFO] Collection ended. Failed collectors: {0}. Sealing evidence.' -f $failures)
     # Never modify files in the evidence directory after hashing.
-    Get-ArtifactHogManifest -Root $root | Export-Csv -LiteralPath (Join-Path $root 'manifest.sha256.csv') -NoTypeInformation -Encoding UTF8
+    $records = @(Get-ArtifactHogManifest -Root $root)
+    $catalogRow = New-ArtifactHogCatalog -Root $root -Records $records -Outcomes @($results.ToArray())
+    @($records + $catalogRow) | Sort-Object Path | Export-Csv -LiteralPath (Join-Path $root 'manifest.sha256.csv') -NoTypeInformation -Encoding UTF8
     if (-not $NoArchive) {
         $archive = New-ArtifactHogArchive -Root $root
         Write-Host "Verified archive: $archive"
         Write-Host "Archive SHA-256: $archive.sha256"
     }
+    Write-Host "Individual artifact catalog: $(Join-Path $root 'artifact-catalog.json')"
     Write-Host "Evidence directory retained: $root"
     if ($failures -gt 0) {
         Write-Warning "$failures collector(s) failed. Review acquisition-status.csv; partial evidence retained."

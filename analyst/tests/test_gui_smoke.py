@@ -43,6 +43,16 @@ class DesktopSmoke(unittest.TestCase):
         self.assertTrue(d.tabs.winfo_ismapped())
         self.assertEqual(d.metrics["hosts"].get(),"1")
         self.assertEqual(len(d.acquisitions.tree.get_children()),1)
+        d.nav[6].invoke();self.root.update()
+        self.assertEqual(d.tabs.index(d.tabs.select()),6)
+        from artifacthog_analysis.artifact_catalog import inventory
+        with Evidence(self.evidence,"unused",verify_fn=fake_verify) as evidence:
+            catalog=inventory(evidence)
+        d.catalog_rows=catalog["artifacts"];d.filter_artifacts()
+        self.assertTrue(d.artifact_table.rows)
+        d.artifact_query.set("services.csv");self.root.update()
+        self.assertEqual(len(d.artifact_table.rows),1)
+        self.assertIn("Services.csv",d.artifact_table.rows[0]["path"])
         d.tabs.select(1);d.search();self.wait();self.assertEqual(len(d.events.rows),3)
         d.tabs.select(2);d.load_findings(0);self.wait();self.assertEqual(len(d.findings.rows),1)
         d.findings.tree.selection_set("0");d.history();self.wait()

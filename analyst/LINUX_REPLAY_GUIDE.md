@@ -1,4 +1,4 @@
-# Linux enterprise log replay and investigation (3.16.1)
+# Linux enterprise log replay and investigation (3.16.2)
 
 This local-first maintenance update recognizes selected SSH, sudo and PAM
 authentication records from verified Linux acquisitions, as well as operator-
@@ -67,7 +67,7 @@ was malicious. An absence of matched records cannot establish a clean host.
 
 ## Performance and limits
 
-Per external file: 16 MiB; total: 128 MiB; 32 files; 16 KiB per log line; 20,000
+Per external file: 64 MiB; total: 256 MiB; 32 files; 16 KiB per log line; 20,000
 normalized observations and 2,000 candidate findings. Duplicate input digests
 are rejected. Large/unsupported lines and budget omissions are counted. The
 parser processes individual lines and prioritizes verified volatile process and
@@ -93,3 +93,5 @@ or a real-world false-positive/negative estimate.
 References: [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164),
 [journalctl](https://man7.org/linux/man-pages/man1/journalctl.1.html),
 [memfd_create](https://man7.org/linux/man-pages/man2/memfd_create.2.html).
+
+3.16.2 streams the original bytes with a bounded buffered reader, hashes them in one pass, drains oversized lines, and rejects files whose size or modification time changes while reading.

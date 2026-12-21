@@ -47,6 +47,13 @@ try {
     $hiddenPath = Join-Path $one 'Synthetic\hidden.txt'
     Set-Content -LiteralPath $hiddenPath -Value 'hidden fixture'
     (Get-Item -LiteralPath $hiddenPath).Attributes = [IO.FileAttributes]::Hidden
+    $catalogRows = @(Get-ArtifactHogManifest -Root $one)
+    $catalogRecord = New-ArtifactHogCatalog -Root $one -Records $catalogRows -Outcomes @($good)
+    $catalog = Get-Content -LiteralPath (Join-Path $one 'artifact-catalog.json') -Raw | ConvertFrom-Json
+    $catalogEntry = @($catalog.artifacts | Where-Object path -eq 'Synthetic/ok.txt')[0]
+    Assert-ArtifactHogTest ($catalog.schema -eq 'artifacthog.artifact_catalog/1' -and $catalogEntry.status -eq 'Collected' -and $catalogEntry.review_required) 'Catalog must record outcome and review requirement.'
+    Assert-ArtifactHogTest ($catalogEntry.sha256 -eq (Get-FileHash -LiteralPath (Join-Path $one 'Synthetic/ok.txt') -Algorithm SHA256).Hash) 'Catalog hash must match source.'
+    Assert-ArtifactHogTest ($catalogRecord.Path -eq 'artifact-catalog.json') 'Catalog row must be manifest-ready.'
     Seal-ArtifactHogTestDirectory $one
     $manifest = @(Import-Csv -LiteralPath (Join-Path $one 'manifest.sha256.csv'))
     Assert-ArtifactHogTest ($manifest.Path -contains 'Synthetic/hidden.txt') 'Hidden file must be hashed.'

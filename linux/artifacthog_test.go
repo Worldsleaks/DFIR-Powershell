@@ -150,3 +150,20 @@ func TestSocketOwnerFixture(t *testing.T){
     if strings.Contains(out.String(),"/private/path")||strings.Contains(out.String(),"999"){t.Fatal("unrelated fd metadata emitted")}
     if _,err:=collectSocketOwners(context.Background(),root,io.Discard,10,1);!errors.Is(err,errIncomplete){t.Fatal("FD cap not applied")}
 }
+
+func TestIndividualArtifactCatalog(t *testing.T) {
+ root:=t.TempDir()
+ mustWrite(t,filepath.Join(root,"fixture.txt"),"synthetic text")
+ rows,err:=sealWithCatalog(root,[]artifactResult{{Artifact:"fixture.txt",Status:"Collected"}})
+ if err!=nil {t.Fatal(err)}
+ if len(rows)!=3 {t.Fatalf("expected file, catalog and manifest: %v",rows)}
+ data,err:=os.ReadFile(filepath.Join(root,catalogName));if err!=nil{t.Fatal(err)}
+ var result struct {Schema string `json:"schema"`; Artifacts []catalogEntry `json:"artifacts"`}
+ if err:=json.Unmarshal(data,&result);err!=nil{t.Fatal(err)}
+ if result.Schema!="artifacthog.artifact_catalog/1" || len(result.Artifacts)!=1 || result.Artifacts[0].Status!="Collected" || result.Artifacts[0].Format!="text" || !result.Artifacts[0].ReviewRequired {t.Fatalf("bad catalog: %+v",result)}
+ expected:=sha256.Sum256([]byte("synthetic text"))
+ if result.Artifacts[0].SHA256!=hex.EncodeToString(expected[:]) {t.Fatal("catalog hash mismatch")}
+ if _,err:=createVerifiedArchive(root,rows);err!=nil{t.Fatal(err)}
+ cfg,_,err:=parseArgs([]string{"--artifacts-only"},io.Discard)
+ if err!=nil||!cfg.SkipArchive {t.Fatal("artifact-only alias not enabled")}
+}

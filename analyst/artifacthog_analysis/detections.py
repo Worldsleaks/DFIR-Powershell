@@ -17,7 +17,7 @@ from .evidence import AnalysisLimitError, Evidence, HEX, safe_output, strict_jso
 from .report import exclusive
 from .timeline import build_timeline, source_rows, timestamp
 
-RULESET = "artifacthog.local/2"
+RULESET = "artifacthog.local/3"
 MAX_FINDINGS = 2000
 MAX_RECORDS = 10000
 MAX_FILE_HASHES = 5000
@@ -34,6 +34,7 @@ RULES = {
     "AH-LNX-004": ("medium", "System persistence symlink targets a temporary location", "Review the link and target using approved evidence; do not follow the link during analysis."),
     "AH-XPL-001": ("low", "Process image observed in a temporary location", "Confirm legitimate installers or support tooling before escalation."),
     "AH-WIN-006": ("medium", "Burst of failed Windows logons from one recorded source IP", "Review authentication records, source identity, service health and approved testing."),
+    "AH-LNX-009": ("medium", "Known mining tool name in process metadata", "Confirm the exact executable identity and authorization; a name alone is not proof of mining or compromise."),
     **LINUX_EVENT_RULES,
 }
 
@@ -151,7 +152,7 @@ def analyze(evidence, timeline):
                 uid=row.get("uid");size=row.get("size")
                 regular=mode.startswith("-") and bool(re.fullmatch(r"[-rwxstST]{10}",mode))
                 # Go FileMode prefixes a symlink with L; regular files start with '-'.
-                system=any(path==p or path.startswith(p+"/") for p in ("/etc/systemd/system","/usr/lib/systemd/system","/lib/systemd/system","/etc/init.d","/etc/rc.d/init.d","/etc/rc.local","/etc/ld.so.preload"))
+                system=any(path==p or path.startswith(p+"/") for p in ("/etc/systemd/system","/usr/lib/systemd/system","/lib/systemd/system","/etc/systemd/user","/usr/lib/systemd/user","/lib/systemd/user","/run/systemd/system","/run/systemd/transient","/etc/containers/systemd","/usr/share/containers/systemd","/etc/docker/daemon.json","/etc/init.d","/etc/rc.d/init.d","/etc/rc.local","/etc/ld.so.preload"))
                 cron=any(path==p or path.startswith(p+"/") for p in ("/etc/crontab","/etc/anacrontab","/etc/cron.d","/etc/cron.hourly","/etc/cron.daily","/etc/cron.weekly","/etc/cron.monthly"))
                 ref=src(name,i);detail={"path":text(path)}
                 if path=="/etc/ld.so.preload" and regular and type(size) is int and size>0:add("AH-LNX-001",[ref],detail)
@@ -194,6 +195,14 @@ def analyze(evidence, timeline):
         fields=ev["fields"];ref={**ev["source"],"event_id":ev["id"]}
         if ev["type"]=="process" and temporary_path(fields.get("image"),platform):
             add("AH-XPL-001",[ref],{"timestamp":ev["timestamp"],"time_basis":ev["time_basis"]})
+        if platform=="Linux" and ev["type"]=="process":
+            # Use explicit name or executable basename only. No shell expansion,
+            # argument search, remote reputation, or assertion of mining activity.
+            name=fields.get("name") or ""
+            image=fields.get("image") or ""
+            basename=posixpath.basename(image.removesuffix(" (deleted)"))
+            if {name.casefold(),basename.casefold()} & {"xmrig","xmrig-proxy","cpuminer","minerd","xmr-stak"}:
+                add("AH-LNX-009",[ref],{"timestamp":ev["timestamp"],"time_basis":ev["time_basis"]})
         if platform!="Windows" or ev["type"]!="windows_event":continue
         channel=fields.get("channel","").casefold();provider=fields.get("provider","").casefold();eid=fields.get("event_id")
         security=channel=="security" and provider=="microsoft-windows-security-auditing"

@@ -20,14 +20,33 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 [![Stable release](https://img.shields.io/github/v/release/Worldsleaks/ArtifactHog)](https://github.com/Worldsleaks/ArtifactHog/releases/latest)
 [![Native desktop CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml)
 
-**[3.16.1 stable](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.16.1)** is the enterprise Linux maintenance update. The stable suite has passed collector/verifier/analyst checks, native standalone builds, synthetic forensic campaigns and SHA-256 inventory checks. See [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest) for the latest published version. Collector and independent verifier component versions remain their own release candidates. A stable suite is not enterprise certification.
+**3.16.2** separates endpoint collection from optional desktop investigation. The latest validated publication is available from [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest). Native synthetic campaigns and distribution integrity gates are required; stable suite status is not enterprise certification. Collector and verifier component versions remain independently tracked.
 
 | Standalone desktop download | Requirements |
 |---|---|
-| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.1/artifacthog-desktop-windows-amd64.exe) | Graphical session, separate trusted Verify executable |
-| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.1/artifacthog-desktop-linux-amd64) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
+| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/latest) | Graphical session, separate trusted Verify executable |
+| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/latest) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
 
-No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md), [Windows validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.1/validation-windows-amd64.json) and [Linux validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.1/validation-linux-amd64.json).
+No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md).
+
+## Choose your workflow
+
+| Collection only (endpoint) | Optional Analyst desktop (workstation) |
+|---|---|
+| Windows: PowerShell 5.1/7 script; Linux: native static collector for supported CPU architecture | Windows x64 or Linux x64 standalone graphical application |
+| No desktop, Python, sign-in or network service required | Open one verified extraction, or build a local multi-host investigation |
+| `-ArtifactsOnly` / `--artifacts-only` produces a sealed individual-file directory without ZIP | Artifact browser, per-file review copy + provenance, findings, timeline, correlation, bilingual reports |
+| SHA-256 catalog, acquisition outcomes, JSON/JSONL/CSV/text and native formats | Separate trusted Verify executable recommended for integrity checks |
+
+[Collection-only and individual artifact/AI handoff guide](analyst/ARTIFACT_GUIDE.md). Raw artifacts always require explicit review and approved sharing; no automatic AI transfer or anonymization.
+
+## 3.16.2 — Independent collection and analyst workspace
+
+- Catalog individual original files on both platforms, with SHA-256, format, size, outcome and review requirement.
+- New navigation, investigation dashboard and independent artifact browser; verified local single-artifact copies with provenance.
+- Stream external Linux replay in bounded chunks (64 MiB per file, 256 MiB total); account for oversized physical lines.
+- Expand systemd/transient and container persistence configuration metadata; add candidate rule for exact known mining-tool process names.
+- Synthetic isolated Linux distribution tests and native GUI/CLI campaigns; real production endpoint validation still requires authorization and suitable hosts.
 
 ## 3.16.1 — Linux log replay and reliability
 
@@ -143,7 +162,7 @@ Both collectors provide [Quick, Standard and Deep profiles](profiles/README.md) 
 | | Windows | Linux |
 |---|---|---|
 | **Collector** | [ArtifactHog.ps1](windows/ArtifactHog.ps1) | [ArtifactHog Linux](linux/) |
-| **Current version** | `2.4.0-rc.2` | `2.5.0-rc.1` |
+| **Current version** | `2.4.0-rc.3` | `2.5.0-rc.2` |
 | **Runtime** | Windows PowerShell 5.1 / PowerShell 7.x | Static Go ELF; no runtime installation |
 | **Distribution** | [Windows script and checksum](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml) | [Linux binaries and checksums](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) |
 | **Documentation** | [Windows guide](windows/README.md) | [Linux guide](linux/README.md) |
@@ -191,7 +210,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.16.1) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.16.2) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst
@@ -201,7 +220,7 @@ python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/art
 
 - **Timeline:** UTC normalization, original or observed timestamp basis, artifact SHA-256 and source record; candidate PID parent/connection links with temporal conflict rejection, and explicit parser coverage.
 - **Reports:** offline individual-acquisition HTML/JSON/CSV and case-level executive/technical reports with final SHA-256 inventory; new output directories only.
-- **Case management and detection:** transactional local SQLite index, bounded multi-host IP and registered file-hash leads, fifteen persistence/anomaly rules, and analyst dispositions.
+- **Case management and detection:** transactional local SQLite index, bounded multi-host IP and registered file-hash leads, sixteen persistence/anomaly rules, and analyst dispositions.
 - **Threat intelligence and SIEM:** local indicator planning, authenticated MISP, Google SecOps UDM and GTI/VT lookup CLI; expanded Sigma with ATT&CK tags.
 - **MCP:** optional official Python SDK; local stdio, explicit consent to model access, fixed authorized case root and verifier, redacted read-only tools with pagination and case-digest binding per session. See the [MCP configuration guide](analyst/README.md#mcp-server-300-candidate). A client may send results to a remote model; obtain approval and use protected offline copies.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.16.2 (independent collection and desktop workflow)
+
+- Add sealed per-file artifact catalogs and collection-only aliases on Linux and Windows.
+- Redesign analyst navigation and add a case-independent artifact browser with bounded, verified raw review copies and provenance.
+- Stream external Linux logs, expand systemd/container service metadata, and add an exact mining-tool process-name lead.
+- Extend native release gates to exercise the catalog and copy workflow; production endpoint validation remains pending.
+
 ## 3.16.1 (Linux enterprise reliability)
 
 - Normalize bounded Linux SSH, privileged sudo and PAM password-change observations. Retain recognized legacy clocks with explicit unresolved source time; exclude from temporal correlations, timestamp exports and time-filtered queries while retaining exact local IOC matching.

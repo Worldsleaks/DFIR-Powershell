@@ -1,6 +1,6 @@
 # ArtifactHog — desktop case workspace
 
-**Suite 3.16.1 · milestone 3.14**
+**Suite 3.16.2 · milestone 3.14**
 
 ArtifactHog Desktop is a local Tkinter application layered over the verified
 SQLite case API. It does not start a web server, expose a listening port,
@@ -192,3 +192,7 @@ backend and bilingual report regression tests. Platform-specific appearance,
 accessibility and representative Windows/macOS desktop behavior still require
 manual workstation validation. No remote service or production evidence is
 used by tests. Existing collectors and read-only MCP are unchanged.
+
+## Independent artifact browser
+
+Use the left navigation to open Artifacts without a case. Verify a sealed directory or ZIP, filter the manifest-backed rows, and select one for a local raw review copy with provenance. The overview separates collection-only from investigation. See [individual artifact guide](ARTIFACT_GUIDE.md).

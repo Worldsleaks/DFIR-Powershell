@@ -1,4 +1,4 @@
-# ArtifactHog Analyst — 3.16.1
+# ArtifactHog Analyst — 3.16.2
 
 Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
 
@@ -340,3 +340,7 @@ coverage in a staging tenant before operational use.
 - [Chronicle v1 UDM search](https://docs.cloud.google.com/chronicle/docs/reference/rest/v1/projects.locations.instances/udmSearch)
 - [GTI IP lookup and sharing warning](https://gtidocs.virustotal.com/reference/ip-info)
 - [Mandiant Advantage API migration](https://gtidocs.virustotal.com/docs/mati-api-migration-guide)
+
+## Individual evidence artifacts
+
+Use the [collection-only and artifact review guide](ARTIFACT_GUIDE.md) to review a verified catalog or create an individually hashed raw working copy, with no case database or AI connection.
