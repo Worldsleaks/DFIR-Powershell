@@ -20,14 +20,14 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 [![Stable release](https://img.shields.io/github/v/release/Worldsleaks/ArtifactHog)](https://github.com/Worldsleaks/ArtifactHog/releases/latest)
 [![Native desktop CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml)
 
-**3.16.1** is the enterprise Linux maintenance update. The stable suite release gate requires collector/verifier/analyst checks, native standalone builds, synthetic forensic campaigns, SHA-256 inventories and GitHub build provenance. See [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest) for the latest published version. Collector and independent verifier component versions remain their own release candidates. A stable suite is not enterprise certification.
+**[3.16.1 stable](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.16.1)** is the enterprise Linux maintenance update. The stable suite has passed collector/verifier/analyst checks, native standalone builds, synthetic forensic campaigns and SHA-256 inventory checks. See [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest) for the latest published version. Collector and independent verifier component versions remain their own release candidates. A stable suite is not enterprise certification.
 
 | Standalone desktop download | Requirements |
 |---|---|
-| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/latest) | Graphical session, separate trusted Verify executable |
-| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/latest) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
+| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.1/artifacthog-desktop-windows-amd64.exe) | Graphical session, separate trusted Verify executable |
+| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.1/artifacthog-desktop-linux-amd64) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
 
-No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md) and [forensic validation campaign](analyst/VALIDATION.md).
+No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md), [Windows validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.1/validation-windows-amd64.json) and [Linux validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.16.1/validation-linux-amd64.json).
 
 ## 3.16.1 — Linux log replay and reliability
 
