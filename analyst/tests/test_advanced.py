@@ -44,7 +44,7 @@ class Advanced(unittest.TestCase):
         path=self.base/"rule.yml";path.write_text(RULE)
         result=evaluate(timeline,[path]);self.assertEqual(len(result["matches"]),1)
         self.assertFalse(result["unsupported_rules"])
-        path.write_text(RULE.replace("selection and not filter","1 of selection*"))
+        path.write_text(RULE.replace("selection and not filter","2 of selection*"))
         self.assertTrue(evaluate(timeline,[path])["unsupported_rules"])
         path.write_text(RULE.replace("EventID: 1","EventID: 1\n    EventID: 2"))
         self.assertTrue(evaluate(timeline,[path])["unsupported_rules"])

@@ -54,11 +54,13 @@ def parse_xml(xml):
     # Strict allowlist. Never emit raw XML, RenderedDescription, usernames,
     # command-line arguments, tokens or passwords.
     selected={"Image":"image","NewProcessName":"image","ParentImage":"parent_image",
-              "ParentProcessName":"parent_image","TargetFilename":"target_filename",
+              "ParentProcessName":"parent_image","TargetFilename":"target_filename","ProcessName":"process_name",
               "DestinationIp":"remote_address","SourceIp":"local_address",
               "IpAddress":"remote_address","DestinationPort":"remote_port",
               "SourcePort":"local_port","IpPort":"remote_port","LogonType":"logon_type",
-              "NewProcessId":"event_pid","ProcessId":"event_pid","ParentProcessId":"event_ppid"}
+              "NewProcessId":"event_pid","ProcessId":"event_pid","ParentProcessId":"event_ppid",
+              "Protocol":"protocol","AuthenticationPackageName":"authentication_package","LogonProcessName":"logon_process",
+              "Status":"status_code","SubStatus":"substatus_code"}
     for node in root.findall("e:EventData/e:Data",NS):
         name=selected.get(node.get("Name"))
         if not name or name in fields:
@@ -70,6 +72,13 @@ def parse_xml(xml):
         else: v=text(v,256)
         if v is not None:
             fields[name]=v
+            # Explicit source/target fields are different from local/remote
+            # snapshots. Do not infer flow direction for arbitrary events.
+            directional={"SourceIp":"source_ip","DestinationIp":"destination_ip","SourcePort":"source_port","DestinationPort":"destination_port"}
+            if node.get("Name") in directional:fields[directional[node.get("Name")]]=v
+            if fields["channel"].lower()=="security" and event_id in (4624,4625):
+                if node.get("Name")=="IpAddress":fields["source_ip"]=v
+                if node.get("Name")=="IpPort":fields["source_port"]=v
     return {"timestamp":clock.get("SystemTime"),"fields":fields}
 
 def decode_file(path):

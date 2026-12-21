@@ -14,3 +14,12 @@ Include affected version/commit, operating system, a minimal synthetic reproduct
 - Default acquisition is local, with no automatic transfer. Logs and optional artifacts can still contain sensitive information. Protect evidence, limit access and retain/delete only under your organization's policy.
 - Never run untrusted evidence or extract unknown ZIP files on a production host. Verify an offline copy using ArtifactHog Verify first; successful integrity checks do not prove provenance, source completeness or safe content.
 - Release candidates require representative enterprise laboratory validation. Report collection gaps as such rather than treating missing data as evidence of absence.
+
+
+## Authenticated analyst integrations
+
+- The default collectors, timeline, report, Sigma, offline MISP and MCP commands do not make intelligence/SIEM requests. The separate integrations CLI requires explicit network and indicator approval. Do not feed unreviewed evidence-derived values directly into lookup commands.
+- GTI/VirusTotal warns that queried indicators may enter shared datasets. Even public IPs, domains and hashes may identify a confidential investigation; obtain organizational authorization and use only non-sensitive indicators. No raw files, URLs, credentials, evidence packages or command lines are sent.
+- MISP and Google SecOps may use private IPs only with the additional flag and a trusted, authorized organizational tenant. Use least-privilege read-only API keys / IAM grants. Secrets are read from environment variables, never included in output. Secure the calling environment, output folder and indicator selection file.
+- HTTPS certificate verification is mandatory; redirects, automatic pagination/remote URL following, implicit proxy inheritance and retries are disabled. Trust the manually configured MISP base URL. Configure secure network access and system trust roots outside the application. External results are untrusted; do not execute or interpret them as commands.
+- CI tests mocked responses, not production tenants. This release candidate is not an assurance of provider entitlement, regulatory compliance, or completeness.
