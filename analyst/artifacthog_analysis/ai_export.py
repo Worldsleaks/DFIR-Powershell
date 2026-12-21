@@ -28,7 +28,7 @@ CONSTANT_FIELDS={"protocol","type","state","action","auth_method","address_famil
                  "status_code","substatus_code","kind","level","logon_type","event_id","record_id","local_port","remote_port",
                  "source_port","destination_port","pid","ppid","event_pid","event_ppid","uid","gid","start_ticks",
                  "user_cpu_ticks","system_cpu_ticks","user_ticks_delta","system_ticks_delta","sample_elapsed_ms","audit_serial",
-                 "inode","legacy_clock","bytes","size","enabled","length","interfaceindex","routemetric","numopens"}
+                 "inode","legacy_clock","bytes","size","enabled","length","interfaceindex","routemetric","numopens","http_status","run_count","run_slot","scca_version","mft_record","sequence_number","usn_version","reason_flags","source_flags","bytes_sent","bytes_received","filetime_100ns","auid","euid","syscall","no_new_privs","seccomp"}
 # Known protocol/action labels only; arbitrary text in source fields is not a trusted enum.
 ENUMS={"tcp","udp","IPv4","IPv6","endpoint","ssh_success","ssh_failure","sudo_root","sudo_root_temp","password_changed",
        "password","publickey","keyboard-interactive","keyboard-interactive/pam","user","group","Established","Listen",
@@ -39,7 +39,7 @@ ACCOUNT_FIELDS={"account","user","name_account","clientusername","startname","us
 PATH_FIELDS={"image","parent_image","target_filename","process_name","executable","path","home","shell","pathname"}
 # No raw message, command arguments, browser records, credentials, or arbitrary unknown fields.
 EVENT_FIELDS=CONSTANT_FIELDS|IP_FIELDS|ACCOUNT_FIELDS|PATH_FIELDS|{"name","channel","provider","program","unit","boot_id",
-        "net_namespace","authentication_package","logon_process"}
+        "net_namespace","mount_namespace","pid_namespace","runtime_hint","cap_eff","audit_node","success","method","timestamp_kind","attribute","in_use","directory","file_reference","parent_reference","prefetch_hash","usn","authentication_package","logon_process"}
 CSV_ADAPTERS={
     "System Information/Local Users.csv":("identity",("Name","Enabled","SID","LastLogon","PasswordLastSet")),
     "System Information/Administrator Users.csv":("identity",("Name","SID","ObjectClass","PrincipalSource")),
@@ -95,8 +95,14 @@ class Privacy:
             return timestamp(value)
         if key=="availability" and isinstance(value,str) and value in {"Present","NotRegular","UnavailableOrDenied"}:return value
         if key=="source" and isinstance(value,str) and value in {"Amcache","ShimcacheBackingHive","SRUM"}:return value
+        if key=="method" and isinstance(value,str) and value in METHODS:return value
+        if key=="runtime_hint" and isinstance(value,str) and value in {"unknown","kubernetes","podman","docker","containerd","cri-o","lxc"}:return value
+        if key in {"cap_eff","prefetch_hash"} and isinstance(value,str) and re.fullmatch(r"[a-fA-F0-9]{1,16}",value):return value.lower()
+        if key=="timestamp_kind" and isinstance(value,str) and value in {"created","modified","record_changed","accessed","file_modified","inventory_observed","entry_modified","unknown_metadata_time"}:return value
+        if key=="attribute" and value in ("si","fn"):return value
+        if key=="success" and value in ("yes","no"):return value
         if key=="mode" and isinstance(value,str) and re.fullmatch(r"[a-zA-Z?dDLSUpc\-rwxstST]{1,16}",value):return value
-        if key=="kind" and value=="file_metadata":return value
+        if key=="kind" and isinstance(value,str) and value=="file_metadata":return value
         if key=="sha256" and isinstance(value,str) and SAFE_HEX.fullmatch(value):
             return value.lower() if self.identifiers else self.token("hash",value.lower())
         if key in {"state_code","status_code","substatus_code"} and isinstance(value,str) and re.fullmatch(r"(?:0x)?[0-9A-Fa-f]{1,16}",value):return value
@@ -109,11 +115,11 @@ class Privacy:
             return {k:[self.token("account" if k in {"User","Group"} else "unit_value",v) for v in vals[:8] if isinstance(v,str)]
                     for k,vals in value.items() if k in {"Type","User","Group","Restart","WantedBy","OnCalendar","OnBootSec","OnUnitActiveSec"} and isinstance(vals,list)}
         if key in PATH_FIELDS or key=="symlink_target":return self.token("path",value)
-        if key=="channel" and value in {"Security","System","Application","Windows PowerShell","Microsoft-Windows-Sysmon/Operational",
+        if key=="channel" and isinstance(value,str) and value in {"Security","System","Application","Windows PowerShell","Microsoft-Windows-Sysmon/Operational",
           "Microsoft-Windows-PowerShell/Operational","Microsoft-Windows-Windows Defender/Operational","Microsoft-Windows-TaskScheduler/Operational",
           "Microsoft-Windows-WMI-Activity/Operational","Microsoft-Windows-WinRM/Operational","Microsoft-Windows-CodeIntegrity/Operational",
           "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational","Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational"}:return value
-        if key=="program" and value in {"sshd","sshd-session","sudo","passwd","chpasswd"}:return value
+        if key=="program" and isinstance(value,str) and value in {"sshd","sshd-session","sudo","passwd","chpasswd"}:return value
         if key in {"channel","provider","program","unit"}:
             # Textual identifiers may be attacker-controlled; pseudonymized by default.
             return self.token(key,value)
@@ -168,6 +174,8 @@ def classify(event):
     if kind in {"process","process_cpu"}:return "processes"
     if kind in {"network_connection","socket_owner"}:return "network"
     if kind=="software_install_event":return "software"
+    if kind=="web_event":return "web"
+    if kind=="prefetch_run":return "execution"
     if fields.get("action") in {"ssh_success","ssh_failure","sudo_root","sudo_root_temp","password_changed"}:return "authentication"
     if kind=="windows_event":
         channel=str(fields.get("channel","")).lower();eid=fields.get("event_id")
@@ -182,25 +190,7 @@ def classify(event):
 def write_json(path,value):
     with exclusive(path) as f:json.dump(value,f,ensure_ascii=True,indent=2,allow_nan=False);f.write("\n")
 
-# Common/combined access-log subset. Do not retain URL, user, referrer,
-# user agent or arbitrary quoted fields. Explicit offset required.
-WEB_ACCESS={"logs/web/nginx_access.log.tail","logs/web/apache2_access.log.tail","logs/web/httpd_access_log.tail"}
-WEB_LINE=re.compile(r'^([^ ]+) [^ ]+ [^ ]+ \[([0-9]{2})/([A-Za-z]{3})/([0-9]{4}):([0-9]{2}:[0-9]{2}:[0-9]{2}) ([+-][0-9]{4})\] "([A-Z]{3,12}) [^"\r\n]*" ([1-5][0-9]{2}) ([0-9]+|-)')
-METHODS={"GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","CONNECT","TRACE"}
-MONTHS={v:i for i,v in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(),1)}
-
-def parse_web_access(raw):
-    try:
-        match=WEB_LINE.match(raw.decode("utf-8"))
-        if not match:return None
-        ip,day,month,year,clock,offset,method,status,size=match.groups()
-        if month not in MONTHS or method not in METHODS or not addr(ip):return None
-        iso=f"{year}-{MONTHS[month]:02d}-{day}T{clock}{offset[:3]}:{offset[3:]}"
-        ts=timestamp(iso)
-        if ts is None:return None
-        n=uint64(size) if size!="-" else None
-        return {"source_ip":addr(ip),"timestamp_utc":ts,"method":method,"http_status":int(status),"bytes":int(n) if n is not None and int(n)<=2**53-1 else None}
-    except (ValueError,UnicodeError,OverflowError):return None
+from .web_events import parse_web_access, WEB_ACCESS, WEB_ROTATION, METHODS
 
 def export_evidence(e,dest,*,identifiers=False,chunk_bytes=2*1024**2,chunk_records=2000,privacy=None,host_id=None,output_budget=MAX_OUTPUT):
     if not 2*1024**2<=output_budget<=MAX_OUTPUT:raise ValueError("invalid output budget")
@@ -221,7 +211,7 @@ def export_evidence(e,dest,*,identifiers=False,chunk_bytes=2*1024**2,chunk_recor
     by_name={name:artifact_id(name,sha) for name,(_,sha) in e.manifest.items()}
     known_names=set(CSV_ADAPTERS)|set(JSONL_ADAPTERS)|WEB_ACCESS|{"system/processes.jsonl","system/process-cpu.jsonl","logs/journal.jsonl","logs/journal.txt","software/dpkg.tsv","software/rpm.tsv","System Information/Processes.csv","System Information/Active Connections.csv","System Information/UDP Endpoints.csv","System Information/Recently Installed Software.csv","acquisition.json","acquisition-status.csv","artifact-catalog.json","ArtifactHog.log"}
     def source_label(name):
-        if name in known_names or re.fullmatch(r"logs/(?:classic|rotated)/(?:auth\.log|secure|audit_audit\.log|syslog|messages|kern\.log|cron|daemon\.log|dpkg\.log|yum\.log|dnf\.log|zypp_history|apk\.log)(?:\.tail|\.[1-9][0-9]{0,2}(?:\.gz)?|[-.][0-9]{8}(?:\.gz)?)",name):
+        if name in known_names or WEB_ROTATION.fullmatch(name) or re.fullmatch(r"logs/(?:classic|rotated)/(?:auth\.log|secure|audit_audit\.log|syslog|messages|kern\.log|cron|daemon\.log|dpkg\.log|yum\.log|dnf\.log|zypp_history|apk\.log)(?:\.tail|\.[1-9][0-9]{0,2}(?:\.gz)?|[-.][0-9]{8}(?:\.gz)?)",name):
             return name
         if re.fullmatch(r"network/(?:proc-tcp6?|proc-udp6?)\.txt|network/socket-owners\.jsonl",name):return name
         return privacy.token("artifact",name)
@@ -321,19 +311,6 @@ def export_evidence(e,dest,*,identifiers=False,chunk_bytes=2*1024**2,chunk_recor
                         except UnicodeError:omitted+=1;continue
                         if len(values)!=len(columns):omitted+=1;continue
                         if inventory_row(name,"software",i,dict(zip(columns,values)),set(columns)):count+=1
-                        else:omitted+=1
-            except AnalysisLimitError:limited=True
-            adapter_coverage[name]={"status":"limited" if limited or omitted else "parsed","records_exported":count,"omitted":omitted}
-        for name in sorted(WEB_ACCESS & e.manifest.keys()):
-            count=0;omitted=0;limited=False
-            try:
-                with e.open_verified(name) as stream:
-                    for i,line in bounded_lines(stream):
-                        if i>MAX_INVENTORY_ROWS:limited=True;break
-                        row=parse_web_access(line)
-                        if row is None:omitted+=1;continue
-                        row["source_ip"]=privacy.field("source_ip",row["source_ip"])
-                        if emit("web",{"schema":SCHEMA,"record_kind":"web_access","category":"web","fields":row,"time_basis":"source","evidence":ref(name,i)}):count+=1
                         else:omitted+=1
             except AnalysisLimitError:limited=True
             adapter_coverage[name]={"status":"limited" if limited or omitted else "parsed","records_exported":count,"omitted":omitted}

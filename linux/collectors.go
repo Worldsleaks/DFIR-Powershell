@@ -87,6 +87,13 @@ type procRow struct {
     UserTicks string `json:"user_cpu_ticks,omitempty"`
     SystemTicks string `json:"system_cpu_ticks,omitempty"`
     Cgroup string `json:"cgroup,omitempty"`
+    RuntimeHint string `json:"runtime_hint,omitempty"`
+    NetNamespace string `json:"net_namespace,omitempty"`
+    MountNamespace string `json:"mount_namespace,omitempty"`
+    PIDNamespace string `json:"pid_namespace,omitempty"`
+    CapEff string `json:"cap_eff,omitempty"`
+    NoNewPrivs string `json:"no_new_privs,omitempty"`
+    Seccomp string `json:"seccomp,omitempty"`
 	CommandLine []string `json:"command_line,omitempty"`
 	ReadErrors []string `json:"read_errors,omitempty"`
 }
@@ -100,7 +107,10 @@ func collectProcesses(out io.Writer,includeArgs bool,max int)(string,error){
 		seen++
 		if seen>max { return fmt.Sprintf("process cap=%d; written=%d vanished=%d restricted=%d",max,written,vanished,restricted),errIncomplete }
 		root:=filepath.Join("/proc",entry.Name())
-		status,err:=readSmall(filepath.Join(root,"status"),256*1024)
+        first,firstErr:=readSmall(filepath.Join(root,"stat"),64*1024)
+        identity,identityErr:=cpuStat(first)
+        if firstErr!=nil || identityErr!=nil {vanished++;continue}
+        status,err:=readSmall(filepath.Join(root,"status"),256*1024)
 		if errors.Is(err,fs.ErrNotExist) { vanished++; continue }
 		row:=procRow{PID:pid}
 		if err!=nil {
@@ -118,19 +128,20 @@ func collectProcesses(out io.Writer,includeArgs bool,max int)(string,error){
 				case "Threads":row.Threads=val
 				case "NSpid":row.NamespacePIDs=val
 				case "VmRSS":row.RSS=val
+                case "CapEff":row.CapEff=val
+                case "NoNewPrivs":row.NoNewPrivs=val
+                case "Seccomp":row.Seccomp=val
 				}
 			}
 		}
 		if exe,err:=os.Readlink(filepath.Join(root,"exe")); err==nil { row.Exe=exe } else { exeUnavailable++ }
-		if data,err:=readSmall(filepath.Join(root,"stat"),64*1024); err==nil {
-			// stat field 2 (comm) may contain spaces and parentheses.
-			if i:=strings.LastIndex(string(data),")"); i>=0 {
-				fields:=strings.Fields(string(data[i+1:]))
-				if len(fields)>19 { row.StartTicks=fields[19]; row.UserTicks=fields[11]; row.SystemTicks=fields[12] }
-			}
-		}
-		if cg,err:=readSmall(filepath.Join(root,"cgroup"),16*1024);err==nil{row.Cgroup=strings.TrimSpace(string(cg))}
-        if row.StartTicks=="" {row.ReadErrors=append(row.ReadErrors,"stat identity unavailable");restricted++}
+        row.StartTicks=strconv.FormatUint(identity.start,10)
+        row.UserTicks=strconv.FormatUint(identity.user,10)
+        row.SystemTicks=strconv.FormatUint(identity.system,10)
+        if cg,err:=readSmall(filepath.Join(root,"cgroup"),16*1024);err==nil{row.Cgroup=strings.TrimSpace(string(cg));row.RuntimeHint=runtimeHint(row.Cgroup)}
+        row.NetNamespace,_=os.Readlink(filepath.Join(root,"ns","net"))
+        row.MountNamespace,_=os.Readlink(filepath.Join(root,"ns","mnt"))
+        row.PIDNamespace,_=os.Readlink(filepath.Join(root,"ns","pid"))
         if includeArgs {
 			data,err:=readSmall(filepath.Join(root,"cmdline"),64*1024)
 			if err!=nil {
@@ -140,12 +151,31 @@ func collectProcesses(out io.Writer,includeArgs bool,max int)(string,error){
 				row.CommandLine=strings.Split(strings.TrimSuffix(string(data),"\x00"),"\x00")
 			}
 		}
+        // A PID may disappear or be recycled during a live snapshot.
+        // Never join fields from two different start-tick identities.
+        last,lastErr:=readSmall(filepath.Join(root,"stat"),64*1024)
+        lastIdentity,lastIdentityErr:=cpuStat(last)
+        if lastErr!=nil || lastIdentityErr!=nil || lastIdentity.start!=identity.start {vanished++;continue}
 		if err:=enc.Encode(row); err!=nil { return "process output interrupted",err }
 		written++
 	}
 	detail:=fmt.Sprintf("visible PIDs=%d records=%d vanished=%d read errors=%d exe unavailable=%d; current PID namespace; command lines enabled=%v",seen,written,vanished,restricted,exeUnavailable,includeArgs)
-	if restricted>0 || exeUnavailable>0 { return detail,errIncomplete }
+	if restricted>0 || exeUnavailable>0 || vanished>0 { return detail,errIncomplete }
 	return detail,nil
+}
+
+// Cgroup name hints only: no container daemon, namespace entry, or workload identity claim.
+func runtimeHint(cgroup string) string {
+    lower:=strings.ToLower(cgroup)
+    switch {
+    case strings.Contains(lower,"kubepods"): return "kubernetes"
+    case strings.Contains(lower,"libpod-"): return "podman"
+    case strings.Contains(lower,"docker-") || strings.Contains(lower,"/docker/"): return "docker"
+    case strings.Contains(lower,"cri-containerd-"): return "containerd"
+    case strings.Contains(lower,"crio-"): return "cri-o"
+    case strings.Contains(lower,"/lxc/") || strings.Contains(lower,"lxc.payload."): return "lxc"
+    default:return "unknown"
+    }
 }
 
 func collectAccounts(w io.Writer)(string,error){ return collectAccountFiles(w,"/etc/passwd","/etc/group") }
@@ -208,7 +238,7 @@ func collectPersistence(w io.Writer)(string,error){
 	roots:=[]string{"/etc/systemd/system","/usr/lib/systemd/system","/lib/systemd/system",
 		"/etc/systemd/user","/usr/lib/systemd/user","/lib/systemd/user","/run/systemd/system","/run/systemd/transient",
 		"/etc/containers/systemd","/usr/share/containers/systemd","/etc/docker/daemon.json",
-		"/etc/init.d","/etc/rc.d/init.d","/etc/rc.local","/etc/crontab","/etc/anacrontab",
+		"/etc/init.d","/etc/rc.d/init.d","/etc/rc.local","/etc/rc0.d","/etc/rc1.d","/etc/rc2.d","/etc/rc3.d","/etc/rc4.d","/etc/rc5.d","/etc/rc6.d","/etc/profile.d","/etc/crontab","/etc/anacrontab",
 		"/etc/cron.d","/etc/cron.hourly","/etc/cron.daily","/etc/cron.weekly","/etc/cron.monthly",
 		"/var/spool/cron","/var/spool/cron/crontabs","/etc/ld.so.preload"}
 	const maxEntries=5000

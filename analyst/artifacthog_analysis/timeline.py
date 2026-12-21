@@ -8,14 +8,20 @@ import gzip
 import ipaddress
 import json
 import re
-from .evidence import Evidence, AnalysisLimitError, safe_output, strict_json, MAX_STREAM_TOTAL
+from .evidence import Evidence, EvidenceIntegrityError, AnalysisLimitError, safe_output, strict_json, MAX_STREAM_TOTAL
 from . import __version__
 from .linux_events import auth_line, MAX_LINE
+from .web_events import parse_web_access, WEB_ACCESS, WEB_ROTATION
 
 MAX_EVENTS = 20000
 MAX_CORRELATIONS = 20000
 AUDIT = re.compile(r"\bmsg=audit\((\d{1,12})(?:\.(\d{1,6}))?:(\d{1,20})\)")
 AUDIT_TYPE = re.compile(r"\btype=([A-Z0-9_]{1,48})\b")
+AUDIT_NUMERIC=re.compile(r"(?:^|\s)(pid|ppid|uid|euid|gid|auid|syscall)=([0-9]{1,10})(?=\s|$)")
+AUDIT_EXE=re.compile(r'(?:^|\s)exe="(/[^"\r\n]{1,250})"(?=\s|$)')
+AUDIT_NODE=re.compile(r"(?:^|\s)node=([A-Za-z0-9_.:-]{1,128})(?=\s|$)")
+AUDIT_SUCCESS=re.compile(r"(?:^|\s)success=(yes|no)(?=\s|$)")
+
 
 def timestamp(value):
     if not isinstance(value, str) or len(value) > 80:
@@ -140,6 +146,8 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
             with evidence.open_verified(name,cap=byte_cap) as stream:
                 try:
                     parser(name, stream)
+                except EvidenceIntegrityError:
+                    raise
                 except (ValueError, UnicodeError, csv.Error, RecursionError, OSError, EOFError):
                     warnings.append({"artifact": name, "reason": "parser or analysis limit; some records may be omitted"})
         except AnalysisLimitError:
@@ -171,7 +179,18 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
                 omitted+=1
                 continue
             # /proc start ticks alone cannot establish UTC without clock tick frequency.
-            add(name,i,"process",None,{"pid":num(row["pid"]),"ppid":num(row.get("ppid")),"name":clean(row.get("name")),"image":clean(row.get("executable"),256),"start_ticks":uint64(row.get("start_ticks_since_boot")),"user_cpu_ticks":uint64(row.get("user_cpu_ticks")),"system_cpu_ticks":uint64(row.get("system_cpu_ticks"))})
+            fields={"pid":num(row["pid"]),"ppid":num(row.get("ppid")),"name":clean(row.get("name")),"image":clean(row.get("executable"),256),"start_ticks":uint64(row.get("start_ticks_since_boot")),"user_cpu_ticks":uint64(row.get("user_cpu_ticks")),"system_cpu_ticks":uint64(row.get("system_cpu_ticks"))}
+            for k,prefix in (("net_namespace","net"),("mount_namespace","mnt"),("pid_namespace","pid")):
+                v=row.get(k)
+                if isinstance(v,str) and re.fullmatch(prefix+r":\[[0-9]{1,20}\]",v):fields[k]=v
+            hint=row.get("runtime_hint")
+            if hint in ("kubernetes","podman","docker","containerd","cri-o","lxc","unknown"):fields["runtime_hint"]=hint
+            for k in ("no_new_privs","seccomp"):
+                v=num(row.get(k),2)
+                if v is not None:fields[k]=v
+            cap=row.get("cap_eff")
+            if isinstance(cap,str) and re.fullmatch(r"[0-9a-fA-F]{1,16}",cap):fields["cap_eff"]=cap.lower()
+            add(name,i,"process",None,fields)
         if omitted:
             warnings.append({"artifact":name,"reason":f"{omitted} invalid process records omitted"})
 
@@ -238,7 +257,7 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
                 if isinstance(unit,str) and re.fullmatch(r"[A-Za-z0-9_.@:-]{1,160}",unit):fields["unit"]=unit
                 if isinstance(program,str) and re.fullmatch(r"[A-Za-z0-9_.@:-]{1,80}",program):fields["program"]=program
             except (ValueError,AttributeError,UnicodeError,RecursionError,OverflowError,OSError):omitted+=1;continue
-            add(name,i,"log_event",ts,fields)
+            add(name,i,"log_event",ts,fields,"journal_reception")
         if omitted:warnings.append({"artifact":name,"reason":f"{omitted} malformed journal records omitted"})
 
     def rotated_log(name,data):
@@ -280,6 +299,15 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
                         fields["audit_serial"]=match[3]
                         typ=AUDIT_TYPE.search(line)
                         if typ: fields["audit_type"]=typ[1]
+                        # Never capture EXECVE args, PROCTITLE, raw messages or credentials.
+                        if typ and typ[1] in {"SYSCALL","USER_AUTH","USER_LOGIN","USER_START","USER_END","CRED_ACQ","CRED_DISP","SERVICE_START","SERVICE_STOP","AVC"}:
+                            for key,value in AUDIT_NUMERIC.findall(line):fields[key]=num(value)
+                            exe=AUDIT_EXE.search(line)
+                            if exe:fields["image"]=clean(exe[1],256)
+                            ok=AUDIT_SUCCESS.search(line)
+                            if ok:fields["success"]=ok[1]
+                        node=AUDIT_NODE.search(line)
+                        if node:fields["audit_node"]=node[1]
                     except (ValueError,OverflowError,OSError):
                         t=None
             else:
@@ -358,6 +386,26 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
             add(name,record["record"],"windows_event",ts,record["fields"])
         if omitted or decoded["limited"]:
             warnings.append({"artifact":name,"reason":"EVTX has omitted records or reached decoder limit"})
+    def web_logs(name,data):
+        omitted=0
+        def consume(stream):
+            nonlocal omitted
+            for i,line in bounded_lines(stream,total_limit=128*1024**2):
+                row=parse_web_access(line)
+                if row is None:omitted+=1;continue
+                stamp=row.pop("timestamp_utc")
+                add(name,i,"web_event",stamp,row)
+        if name.endswith(".gz"):
+            with gzip.GzipFile(fileobj=data,mode="rb") as decoded:consume(decoded)
+        else:consume(data)
+        if omitted:warnings.append({"artifact":name,"reason":f"{omitted} unsupported or malformed access records omitted"})
+    def windows_prefetch(name,data):
+        from .native_windows import prefetch
+        omitted=0
+        for row,error in prefetch(data):
+            if error:omitted+=1;continue
+            add(name,row["record"],row["event_type"],row["timestamp"],row["fields"],row["time_basis"])
+        if omitted:warnings.append({"artifact":name,"reason":f"{omitted} unsupported/unset Prefetch observations"})
     if evidence.info["platform"] == "Windows":
         plan=[("System Information/Processes.csv",win_process),
               ("System Information/Active Connections.csv",win_connection),("System Information/UDP Endpoints.csv",win_udp)]
@@ -365,6 +413,9 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
                           key=lambda n: (not n.lower().endswith("/security.evtx"),n))
         plan.extend((name,windows_events) for name in evtx_names[:32])
         plan.append(("System Information/Recently Installed Software.csv",win_install))
+        pf_names=sorted(n for n in evidence.manifest if re.fullmatch(r"Native Windows/Prefetch/[A-Za-z0-9._-]{1,200}\.pf",n,re.I))
+        plan.extend((name,windows_prefetch) for name in pf_names[:64])
+        if len(pf_names)>64:limited=True;warnings.append({"reason":"Prefetch source cap reached"})
         if len(evtx_names)>32:
             limited=True
             warnings.append({"reason":"EVTX channel cap reached"})
@@ -375,6 +426,9 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
         plan.extend(("logs/classic/"+basename+".tail",text_logs) for basename in ("syslog","messages","kern.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"))
         rotations=sorted(n for n in evidence.manifest if re.fullmatch(r"logs/rotated/(?:auth\.log|secure|audit_audit\.log|syslog|messages|kern\.log|cron|daemon\.log|dpkg\.log|yum\.log|dnf\.log|zypp_history|apk\.log)(?:\.[1-9][0-9]{0,2}|[-.][0-9]{8})(?:\.gz)?",n))
         plan.extend((name,rotated_log) for name in rotations[:100])
+        web_names=sorted(n for n in evidence.manifest if n in WEB_ACCESS or WEB_ROTATION.fullmatch(n))
+        plan.extend((name,web_logs) for name in web_names[:24])
+        if len(web_names)>24:limited=True;warnings.append({"reason":"web access source cap reached"})
         if len(rotations)>100:
             limited=True; warnings.append({"reason":"rotated log source cap reached"})
     remaining_sources=sum(name in evidence.manifest for name,_ in plan)
@@ -426,6 +480,15 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
             limited=True
             warnings.append({"reason":"correlation cap reached"})
             break
+    audit_groups={}
+    for ev in events:
+        f=ev["fields"]
+        if ev["type"]!="audit_event" or not f.get("audit_serial") or ev["time_basis"]!="source":continue
+        key=(ev["source"]["artifact"],f.get("audit_node"),f["audit_serial"],ev["timestamp"])
+        first=audit_groups.setdefault(key,ev["id"])
+        if first==ev["id"]:continue
+        if len(correlations)>=MAX_CORRELATIONS:limited=True;break
+        correlations.append({"from":ev["id"],"to":first,"type":"same_audit_serial_record_group","confidence":"candidate_same_acquisition","limitation":"Same source, node, serial and timestamp; not a causal or cross-host association."})
     events.sort(key=lambda e:(e["timestamp"],e["id"]))
     warnings.append({"reason":"Browser databases and unrecognized classic logs are not decoded; recognized ambiguous authentication times are observation placeholders only. EVTX and socket ownership are bounded subsets. No absence-of-compromise inference."})
     return {"schema":"artifacthog.timeline/1","analysis_version":__version__,"analysis_limited":limited,"collection_limited":collection_limited,"coverage":coverage,"platform":evidence.info["platform"],"evidence_sha256":evidence.info["input_sha256"],

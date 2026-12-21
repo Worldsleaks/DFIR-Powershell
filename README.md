@@ -17,6 +17,8 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
+**3.23.0 — Deep Forensics and evidence-bound AI review (integrated 3.19.1–3.23.0).** Limited extracted Windows Prefetch/MFT/USN decoding, authorized Prefetch acquisition, deeper Linux process/audit/web metadata, ChronoForge handoff and exact AI citation validation. [Deep Forensics operator guide](analyst/DEEP_FORENSICS_GUIDE.md). Stable downloads change after release gates pass.
+
 **3.19.0 stable — Enterprise Incident Response.** All 22 release validation and publication jobs passed, including both native frozen multi-host AI bundle campaigns, Linux smoke tests across six distribution families and package verification. Incident-specific profiles, bounded filesystem metadata, a verified multihost AI bundle, offline SIEM query plans and expanded read-only MCP. [Enterprise operator guide](analyst/ENTERPRISE_GUIDE.md). Production endpoint and tenant validation remain separate.
 
 **3.18.0 — forensic reliability, expanded collection and AI-ready evidence (previous release).** All 22 release validation and publication jobs passed. The native campaigns include the frozen AI export, synthetic privacy checks and derivative checksums. Enterprise endpoint and tenant validation remain separate.

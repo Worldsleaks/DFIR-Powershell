@@ -45,3 +45,9 @@ func TestIncidentProfilesAndMetadata(t *testing.T){
     if err:=os.Symlink(dir,link);err!=nil{t.Fatal(err)}
     if _,err:=collectDirectoryMetadata(context.Background(),link,out,3);err==nil{t.Fatal("followed directory link")}
 }
+
+func TestRuntimeHints(t *testing.T){
+    for value,expected:=range map[string]string{"0::/kubepods/besteffort":"kubernetes","0::/system.slice/docker-abc.scope":"docker","0::/libpod-abcd.scope":"podman","0::/system.slice/service":"unknown","0::/cri-containerd-abcd.scope":"containerd"}{
+        if got:=runtimeHint(value);got!=expected{t.Fatalf("%s: %s != %s",value,got,expected)}
+    }
+}

@@ -10,6 +10,9 @@ from .casework import REVIEW_STATES
 from .gui_backend import Workspace, PAGE_SIZE
 from .artifact_catalog import load_inventory, review_copy
 from .enterprise import build_bundle
+from .chronoforge_bridge import handoff
+from .ai_review import prepare
+from .native_windows import inspect as inspect_native, KINDS
 
 try:
     import tkinter as tk
@@ -18,7 +21,7 @@ except ImportError:
     tk=None
 
 BG="#10151e"; PANEL="#192330"; SURFACE="#253448"; TEXT="#f1f5f9"; MUTED="#b1c0d0"; ACCENT="#f2b66e"; BORDER="#36495e"
-EVENT_TYPES=("","process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner","process_cpu")
+EVENT_TYPES=("","process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner","process_cpu","web_event","prefetch_run")
 REPORT_LANGUAGE={"English":"en","Español":"es","English + Español":"both"}
 
 def short(value,n=13):
@@ -308,6 +311,10 @@ class Desktop:
         ttk.Label(page,textvariable=self.report_label,wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=8)
         self.button(page,"Copy report path",self.copy_report).pack(anchor="w")
         self.button(page,"Enterprise AI bundle…",self.generate_enterprise,requires_case=False).pack(anchor="w",pady=(12,0))
+        workflows=ttk.Frame(page);workflows.pack(anchor="w",pady=8)
+        self.button(workflows,"ChronoForge export…",lambda:self.derived_workflow("ChronoForge",handoff),requires_case=False).pack(side="left",padx=(0,8))
+        self.button(workflows,"Prepare AI review…",lambda:self.derived_workflow("AI review",prepare),requires_case=False).pack(side="left",padx=(0,8))
+        self.button(workflows,"Windows artifact…",self.native_workflow,requires_case=False).pack(side="left")
         ttk.Label(page,text="Open the HTML files manually from the output directory. Review data-handling rules before sharing; verify SHA256SUMS.",wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=10)
 
     def artifacts_tab(self,page):
@@ -556,6 +563,31 @@ class Desktop:
             self.report_label.set(path+"\nHosts: "+str(result["hosts"])+" • Candidate links: "+str(result["correlations"])+" • Limited: "+str(result["limited"]))
             self.status.set("Enterprise bundle generated. Review coverage and verify SHA256SUMS before sharing.")
         self.run("Verifying approved acquisitions and building enterprise bundle…",lambda:build_bundle(inputs["manifest"],inputs["verifier"],path),done)
+
+    def derived_workflow(self,title,operation):
+        source=filedialog.askdirectory(parent=self.root,title="Select verified pseudonymized derivative folder",mustexist=True)
+        if not source:return
+        dialog=Dialog(self.root,title,[("digest","Recorded SHA256SUMS digest","","text")],
+            notice="Choose an independently recorded SHA-256 digest of the input checksum inventory. This verifies derivative consistency, not source authenticity. No upload.")
+        if not dialog.result or not dialog.result["digest"]:return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW directory for output",initialfile="artifacthog-derivative")
+        if not path:return
+        def done(result):
+            self.report_path=path;self.report_label.set(path+"\nEvents: "+str(result["events"]))
+        self.run("Checking hashes and creating local derivative…",lambda:operation(source,dialog.result["digest"],path),done)
+
+    def native_workflow(self):
+        dialog=Dialog(self.root,"Extracted Windows artifact",[
+            ("source","Authorized extracted file","","file"),("digest","Recorded file SHA-256","","text"),
+            ("kind","Format","prefetch",KINDS),("record","MFT record bytes","1024","text"),("sector","MFT sector bytes","512","text")],
+            notice="Limited offline parsers only. Not a raw disk reader. MAM compression and native Amcache/Shimcache/SRUM are not decoded.")
+        if not dialog.result or not all(dialog.result.values()):return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW directory for native analysis",initialfile="native-evidence")
+        if not path:return
+        data=dialog.result
+        def done(result):
+            self.report_path=path;self.report_label.set(path+"\nRecords: "+str(result["records"])+" • Limited: "+str(result["limited"]))
+        self.run("Verifying extracted file and decoding bounded metadata…",lambda:inspect_native(data["source"],data["digest"],data["kind"],path,int(data["record"]),int(data["sector"])),done)
 
     def copy_report(self):
         if self.report_path:

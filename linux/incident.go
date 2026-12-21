@@ -85,5 +85,9 @@ func(c *collector)collectIncident(){
         name:="logs/web/"+strings.ReplaceAll(strings.TrimPrefix(source,"/var/log/"),"/","_")+".tail"
         if !c.cfg.ArtifactGroups["web"] || !c.cfg.IncludeWebLogs{c.skip(name,source,"Skipped","web group and explicit web logs opt-in required");continue}
         c.tail(name,source)
+        if !c.cfg.SkipLogs && c.cfg.Profile!="quick"{
+            cap:=2;if c.cfg.Profile=="deep"{cap=7}
+            c.collectRotated(source,cap)
+        }
     }
 }

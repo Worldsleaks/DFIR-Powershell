@@ -122,6 +122,16 @@ try {
     Save-ArtifactHogFileInventory -Directory $testInventory -Destination $inventoryOutput -Filter '*.pf' -Policy (New-ArtifactHogPolicy)
     Assert-ArtifactHogTest (@(Import-Csv $inventoryOutput).Count -eq 1) 'Expected file metadata.'
     Assert-ArtifactHogTest ((Get-Content -LiteralPath $inventoryOutput -Raw) -notmatch 'NEVER_READ_CONTENT') 'File content was acquired.'
+    # Synthetic bounded raw Prefetch copy only; never collect live host files here.
+    $pfInput=Join-Path $testInventory 'sample.pf'
+    $pfOutput=Join-Path $testRoot 'copied.pf'
+    Copy-ArtifactHogBoundedFile -Source $pfInput -Destination $pfOutput -Policy (New-ArtifactHogPolicy)
+    Assert-ArtifactHogTest ((Get-FileHash $pfInput).Hash -eq (Get-FileHash $pfOutput).Hash) 'Prefetch copy changed bytes.'
+    $refused=$false
+    try { Copy-ArtifactHogBoundedFile -Source $pfInput -Destination (Join-Path $testRoot 'oversized.pf') -Policy (New-ArtifactHogPolicy) -Limit 1 } catch {$refused=$true}
+    Assert-ArtifactHogTest $refused 'Prefetch byte cap ignored.'
+    $candidates=Get-ArtifactHogPrefetchCandidates $testInventory
+    Assert-ArtifactHogTest ($candidates.Files.Count -eq 1) 'Synthetic Prefetch selection failed.'
     Write-Host 'All ArtifactHog synthetic checks passed.'
 } finally {
     # Only the test-owned GUID directory is deleted.

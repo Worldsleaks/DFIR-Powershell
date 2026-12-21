@@ -140,7 +140,7 @@ def observations(timeline,detection,observed_at):
     for ev in timeline["events"]:
         f=ev["fields"]
         # Explicit roles only. An EVTX source/destination is not assumed to be remote/local.
-        roles=("remote_address",) if ev["type"]=="network_connection" else ("source_ip","destination_ip") if ev["type"]=="windows_event" else ("source_ip",) if ev["type"]=="log_event" and f.get("action") in ("ssh_success","ssh_failure") else ()
+        roles=("remote_address",) if ev["type"]=="network_connection" else ("source_ip","destination_ip") if ev["type"]=="windows_event" else ("source_ip",) if ev["type"]=="web_event" else ("source_ip",) if ev["type"]=="log_event" and f.get("action") in ("ssh_success","ssh_failure") else ()
         for role in roles:
             ip=valid_ip(f.get(role))
             if ip:
@@ -207,7 +207,7 @@ def search_events(db,host=None,event_type=None,start=None,end=None,limit=100,off
     clauses=[];params=[]
     if host is not None:clauses.append("a.host_id=?");params.append(label(host))
     if event_type is not None:
-        if event_type not in {"process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner","process_cpu"}:raise ValueError("invalid event type")
+        if event_type not in {"process","network_connection","log_event","audit_event","software_install_event","windows_event","socket_owner","process_cpu","web_event","prefetch_run"}:raise ValueError("invalid event type")
         clauses.append("e.event_type=?");params.append(event_type)
     for value,op in ((start,">="),(end,"<=")):
         if value is not None:

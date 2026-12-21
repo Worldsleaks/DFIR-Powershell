@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.23.0 — Deep Forensics and evidence-bound AI review (integrated 3.19.1–3.23.0)
+
+- **3.19.1:** PID identity rechecks, bounded rotation enumeration, verified derivative input, correct journal reception semantics.
+- **3.20.0:** opt-in bounded Prefetch file copies, limited SCCA/MFT/USN readers and explicit external Amcache/Shimcache/SRUM CSV adapters.
+- **3.21.0:** process namespace/runtime/capability metadata, expanded persistence, rotated web access and audit serial grouping.
+- **3.22.0:** checksum-gated ChronoForge-compatible handoff and pinned cross-project CI.
+- **3.23.0:** evidence-bound bilingual AI review packet, candidate links and strict citation contract; native frozen campaign gates.
+- Native registry/ESE/MAM and full NTFS decoding remain outside this scope; no live tenant certification.
+
 ## 3.19.0 — Enterprise Incident Response
 
 - Additive incident profiles on independently maintained Linux and Windows collectors.

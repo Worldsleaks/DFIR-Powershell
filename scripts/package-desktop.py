@@ -35,6 +35,9 @@ def main():
         or validation["scenarios"][-1].get("artifact_catalog_checked") is not True
             or validation["scenarios"][-1].get("linux_replay_checked") is not True
             or validation["scenarios"][-1].get("enterprise_bundle_checked") is not True
+            or validation["scenarios"][-1].get("native_windows_checked") is not True
+            or validation["scenarios"][-1].get("chronoforge_bridge_checked") is not True
+            or validation["scenarios"][-1].get("ai_review_checked") is not True
             or validation["scenarios"][-1].get("ai_export_checked") is not True):
         raise ValueError("native forensic campaign did not pass")
     a.output.mkdir()
