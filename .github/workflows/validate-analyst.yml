@@ -1,0 +1,36 @@
+name: ArtifactHog offline analyst validation
+on:
+  push:
+    paths: ['analyst/**', 'verify/**', '.github/workflows/validate-analyst.yml']
+  pull_request:
+    paths: ['analyst/**', 'verify/**', '.github/workflows/validate-analyst.yml']
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build trusted verifier
+        working-directory: verify
+        run: go build -trimpath -o ../analyst/verify-test.exe .
+      - name: Test offline timeline against actual verifier
+        working-directory: analyst
+        env:
+          ARTIFACTHOG_VERIFY: ${{ github.workspace }}/analyst/verify-test.exe
+        run: python -m unittest discover -s tests -v
