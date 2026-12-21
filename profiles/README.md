@@ -4,7 +4,7 @@ Both collectors accept Quick, Standard (default), Deep, with explicit overrides.
 
 | Profile | Linux artifact / total | Windows artifact / total | Collection deadline | Log window |
 |---|---|---|---|---|
-| Quick | 4 / 64 MiB | 16 / 64 MiB | 2 min | Logs skipped by default |
+| Quick | 4 / 64 MiB | 16 / 64 MiB | 2 min | 12 hours (bounded) |
 | Standard | 16 / 256 MiB | 128 / 512 MiB | 10 min | 48 hours |
 | Deep | 64 / 1024 MiB | 512 / 2048 MiB | 30 min | 168 hours |
 

@@ -9,7 +9,7 @@ from .report import exclusive
 
 NOTICE="Raw forensic evidence may contain personal data, internal identifiers or secrets. Review and minimize before sharing with an approved AI or third party. No automatic transfer or redaction."
 CATALOG="artifact-catalog.json"
-FORMATS={".json":"json",".jsonl":"jsonl",".csv":"csv",".tsv":"tsv",".txt":"text",".tail":"text",".log":"text",".evtx":"evtx"}
+FORMATS={".json":"json",".jsonl":"jsonl",".csv":"csv",".tsv":"tsv",".txt":"text",".tail":"text",".log":"text",".evtx":"evtx",".gz":"gzip"}
 MAX_VIEW=10000
 
 def inventory(e):
@@ -31,7 +31,7 @@ def inventory(e):
             name=row["path"]
             # Previously sealed v1 catalogs classified TSV as unknown; preserve compatibility.
             expected=by_path.get(name,{})
-            legacy_tsv=expected.get("format")=="tsv" and row.get("format")=="binary-or-unknown"
+            legacy_tsv=expected.get("format") in {"tsv","gzip"} and row.get("format")=="binary-or-unknown"
             if name in seen or name not in by_path or any(row.get(k)!=expected[k] for k in ("bytes","sha256","status","category","review_required")) or (row.get("format")!=expected["format"] and not legacy_tsv):
                 raise ValueError("catalog does not match verified manifest/outcomes")
             seen.add(name)
@@ -51,7 +51,7 @@ def review_copy(source,verifier,expected,selected,output,expected_member_sha=Non
         row=next((x for x in catalog["artifacts"] if x["path"]==selected),None)
         if row is None or (expected_member_sha and row["sha256"]!=expected_member_sha):raise ValueError("selected artifact not verified or changed")
         # A bounded, rehashed single member only, never extract arbitrary ZIP paths.
-        ext={"json":".json","jsonl":".jsonl","csv":".csv","tsv":".tsv","text":".txt","evtx":".evtx"}.get(row["format"],".bin")
+        ext={"json":".json","jsonl":".jsonl","csv":".csv","tsv":".tsv","text":".txt","evtx":".evtx","gzip":".gz"}.get(row["format"],".bin")
         name="artifact"+ext
         with e.open_verified(selected) as stream:
             dest.mkdir(mode=0o700,parents=False,exist_ok=False)

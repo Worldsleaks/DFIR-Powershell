@@ -1,6 +1,6 @@
 # ArtifactHog Linux — live-triage collector
 
-Version: **2.5.0-rc.2** (release candidate)
+Version: **2.5.0-rc.3** (release candidate)
 
 ArtifactHog Linux is a standalone, locally executed ELF collector for authorized enterprise Linux incident response. It uses Go's standard library and static builds (CGO disabled); no Go runtime, Python, Bash, package installation or agent is needed on the target. Optional native commands provide richer evidence when present.
 
@@ -159,3 +159,18 @@ analyst independently correlates matching namespace/inode and PID/start ticks.
 ## Collection-only workflow
 
 Use `--artifacts-only` (alias of `--skip-archive`). The sealed directory always retains original artifacts separately and an `artifact-catalog.json` with SHA-256, byte count, format, outcome and required privacy review. See [individual artifact guide](../analyst/ARTIFACT_GUIDE.md). No desktop or API connection is required.
+
+
+### Enterprise acquisition extensions (suite 3.17)
+
+Quick retains recent authentication and audit tails and journal data. Standard
+and Deep also attempt up to two or seven numeric/date-named rotations per known
+log respectively; gzip files are copied as compressed evidence without deliberate
+truncation. Older/unsupported rotation naming is not inferred. Classic log tails
+are byte-bounded, not an exact time filter. JSON journal output preserves emitted
+boot/time fields, with a legacy text fallback when the native query fails.
+Journal entry caps and excluded rotations are explicit outcomes. A second bounded
+procfs sample records CPU tick deltas and elapsed milliseconds, not percent CPU;
+only unchanged PID/start-tick identities are associated. Unit inventory extracts
+selected static directives without expanding services or executing configuration.
+No direct access to other namespaces, credential stores or user home files.

@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.4.0-rc.3).
+    ArtifactHog - Windows DFIR triage collector (2.4.0-rc.4).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -158,9 +158,10 @@ function Invoke-ArtifactHogArtifact {
     if ($Policy -and $null -ne $size) {
         $Policy.Bytes += [long]$size
         if ($size -gt $Policy.MaxArtifact -or $Policy.Bytes -gt $Policy.MaxTotal) {
-            $Policy.StopReason='Output exceeded configured byte target; retained intact'
+            $limitDetail='Output exceeded configured byte target; retained intact'
+            if ($Policy.Bytes -ge $Policy.MaxTotal) { $Policy.StopReason=$limitDetail }
             if ($status -ne 'Failed') { $status='Partial' }
-            $detail=($detail + '; ' + $Policy.StopReason).Trim([char[]]@(';',' '))
+            $detail=($detail + '; ' + $limitDetail).Trim([char[]]@(';',' '))
         }
     }
     $ended = Get-ArtifactHogUtc
@@ -255,7 +256,7 @@ function New-ArtifactHogCatalog {
     $artifacts = @(foreach ($row in $Records) {
         $extension = [IO.Path]::GetExtension($row.Path).ToLowerInvariant()
         $format = switch ($extension) {
-            '.json' {'json'}; '.jsonl' {'jsonl'}; '.csv' {'csv'}; '.tsv' {'tsv'}
+            '.json' {'json'}; '.jsonl' {'jsonl'}; '.csv' {'csv'}; '.tsv' {'tsv'}; '.gz' {'gzip'}
             '.txt' {'text'}; '.tail' {'text'}; '.log' {'text'}
             '.evtx' {'evtx'}; default {'binary-or-unknown'}
         }
@@ -383,9 +384,84 @@ function Invoke-ArtifactHogCollection {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-NetTCPConnection | Select-Object LocalAddress, LocalPort, RemoteAddress, RemotePort, State, OwningProcess, @{Name='CreationTime';Expression={ConvertTo-ArtifactHogUtcTimestamp $_.CreationTime}} }
     }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\UDP Endpoints.csv' -Source 'Get-NetUDPEndpoint' -RequiresCommand Get-NetUDPEndpoint -Action {
+        param($dest)
+        Save-ArtifactHogCsv $dest { Get-NetUDPEndpoint | Select-Object LocalAddress, LocalPort, OwningProcess, @{Name='CreationTime';Expression={ConvertTo-ArtifactHogUtcTimestamp $_.CreationTime}} }
+    }))
+    $channels = @('Security', 'System', 'Microsoft-Windows-Windows Defender/Operational',
+        'Microsoft-Windows-Sysmon/Operational', 'Microsoft-Windows-PowerShell/Operational', 'Application',
+        'Microsoft-Windows-TaskScheduler/Operational', 'Microsoft-Windows-WMI-Activity/Operational',
+        'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational',
+        'Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational',
+        'Microsoft-Windows-WinRM/Operational', 'Microsoft-Windows-CodeIntegrity/Operational',
+        'Microsoft-Windows-Bits-Client/Operational', 'Microsoft-Windows-SMBServer/Operational',
+        'Microsoft-Windows-SMBClient/Connectivity', 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall',
+        'Microsoft-Windows-AppLocker/EXE and DLL', 'Microsoft-Windows-AppLocker/MSI and Script', 'Windows PowerShell')
+    $eventSkip = if ($NoEventLogs) { 'Disabled by operator' } else { '' }
+    $channelList = @()
+    $listError = ''
+    if (-not $eventSkip) {
+        try {
+            $channelList = @(& wevtutil.exe el)
+            if ($LASTEXITCODE -ne 0) { throw "wevtutil el exit code: $LASTEXITCODE" }
+        } catch { $listError = $_.Exception.Message }
+    }
+    foreach ($channel in $channels) {
+        $skip = $eventSkip
+        if (-not $skip -and $Policy.Profile -eq 'Quick' -and $channel -notin $channels[0..4]) { $skip='Quick profile: additional channel excluded' }
+        if (-not $skip -and -not $listError -and $channel -notin $channelList) { $skip = 'Channel not installed' }
+        $name = $channel.Replace('/', '_') + '.evtx'
+        $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path 'Event Viewer' $name) -Source $channel -SkipReason $skip -RequiresCommand 'wevtutil.exe' -Action {
+            param($dest)
+            if ($listError) { throw "Cannot enumerate channels: $listError" }
+            # Export the channel through the Windows event-log service.
+            $windowMs=[long]$Policy.Hours*3600000
+            $query="*[System[TimeCreated[timediff(@SystemTime) <= $windowMs]]]"
+            & wevtutil.exe epl $channel $dest '/ow:false' "/q:$query"
+            if ($LASTEXITCODE -ne 0) { throw "wevtutil epl exit code: $LASTEXITCODE" }
+            if (-not (Test-Path -LiteralPath $dest -PathType Leaf)) { throw 'EVTX export did not create an output file.' }
+        }))
+    }
+
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\DNS Cache.csv' -Source 'Get-DnsClientCache' -RequiresCommand Get-DnsClientCache -Action {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-DnsClientCache | Select-Object Entry, Name, Type, Status, Section, TimeToLive, DataLength, Data }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Routes.csv' -Source 'Get-NetRoute' -RequiresCommand Get-NetRoute -Action {
+        param($dest); Save-ArtifactHogCsv $dest { Get-NetRoute | Select-Object InterfaceIndex, DestinationPrefix, NextHop, RouteMetric, Protocol }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Neighbours.csv' -Source 'Get-NetNeighbor' -RequiresCommand Get-NetNeighbor -Action {
+        param($dest); Save-ArtifactHogCsv $dest { Get-NetNeighbor | Select-Object InterfaceIndex, IPAddress, LinkLayerAddress, State }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\SMB Sessions.csv' -Source 'Get-SmbSession' -RequiresCommand Get-SmbSession -Action {
+        param($dest); Save-ArtifactHogCsv $dest { Get-SmbSession | Select-Object SessionId, ClientComputerName, ClientUserName, NumOpens, Dialect, SecondsExists, SecondsIdle }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Firewall Address Filters.csv' -Source 'Get-NetFirewallAddressFilter' -RequiresCommand Get-NetFirewallAddressFilter -Action {
+        param($dest); Save-ArtifactHogCsv $dest { Get-NetFirewallAddressFilter | Select-Object InstanceID, @{Name='LocalAddress';Expression={$_.LocalAddress -join ';'}}, @{Name='RemoteAddress';Expression={$_.RemoteAddress -join ';'}} }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Firewall Port Filters.csv' -Source 'Get-NetFirewallPortFilter' -RequiresCommand Get-NetFirewallPortFilter -Action {
+        param($dest); Save-ArtifactHogCsv $dest { Get-NetFirewallPortFilter | Select-Object InstanceID, Protocol, @{Name='LocalPort';Expression={$_.LocalPort -join ';'}}, @{Name='RemotePort';Expression={$_.RemotePort -join ';'}} }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Startup Entries.csv' -Source 'Win32_StartupCommand metadata' -RequiresCommand Get-CimInstance -Action {
+        param($dest)
+        $fields=@('Name','Location','User')
+        if ($CommandLines) { $fields += 'Command' }
+        Save-ArtifactHogCsv $dest { Get-CimInstance Win32_StartupCommand | Select-Object -Property $fields }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\WMI Event Filters.csv' -Source 'root/subscription __EventFilter metadata' -RequiresCommand Get-CimInstance -Action {
+        param($dest); Save-ArtifactHogCsv $dest { Get-CimInstance -Namespace root/subscription -ClassName __EventFilter | Select-Object Name, EventNamespace, QueryLanguage }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\WMI Event Bindings.csv' -Source 'root/subscription __FilterToConsumerBinding metadata' -RequiresCommand Get-CimInstance -Action {
+        param($dest); Save-ArtifactHogCsv $dest { Get-CimInstance -Namespace root/subscription -ClassName __FilterToConsumerBinding | Select-Object Filter, Consumer }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Drivers.csv' -Source 'Win32_SystemDriver metadata' -RequiresCommand Get-CimInstance -Action {
+        param($dest); Save-ArtifactHogCsv $dest { Get-CimInstance Win32_SystemDriver | Select-Object Name, State, StartMode, ServiceType, PathName }
+    }))
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Prefetch Inventory.csv' -Source 'Prefetch file metadata only' -SkipReason $(if ($Policy.Profile -eq 'Quick') { 'Quick profile: file inventory excluded' } else { '' }) -Action {
+        param($dest)
+        $prefetch=Join-Path $env:SystemRoot 'Prefetch'
+        if (-not (Test-Path -LiteralPath $prefetch -PathType Container)) { throw 'Prefetch directory unavailable' }
+        Save-ArtifactHogCsv $dest { Get-ChildItem -LiteralPath $prefetch -Filter '*.pf' -File | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Select-Object Name, Length, @{Name='LastWriteUtc';Expression={$_.LastWriteTimeUtc.ToString('o')}} }
     }))
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\ComputerInfo.txt' -Source 'Get-ComputerInfo' -RequiresCommand Get-ComputerInfo -Action {
         param($dest)
@@ -464,32 +540,6 @@ function Invoke-ArtifactHogCollection {
         Save-ArtifactHogCsv $dest { Get-PnpDevice | Select-Object Status, Class, FriendlyName, InstanceId, Problem }
     }))
 
-    $channels = @('Application', 'Security', 'System', 'Microsoft-Windows-Sysmon/Operational', 'Microsoft-Windows-TaskScheduler/Operational', 'Microsoft-Windows-PowerShell/Operational')
-    $eventSkip = if ($NoEventLogs) { 'Disabled by operator' } elseif (-not $isAdmin) { 'Elevation required for complete event-log collection' } else { '' }
-    $channelList = @()
-    $listError = ''
-    if (-not $eventSkip) {
-        try {
-            $channelList = @(& wevtutil.exe el)
-            if ($LASTEXITCODE -ne 0) { throw "wevtutil el exit code: $LASTEXITCODE" }
-        } catch { $listError = $_.Exception.Message }
-    }
-    foreach ($channel in $channels) {
-        $skip = $eventSkip
-        if (-not $skip -and -not $listError -and $channel -notin $channelList) { $skip = 'Channel not installed' }
-        $name = $channel.Replace('/', '_') + '.evtx'
-        $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath (Join-Path 'Event Viewer' $name) -Source $channel -SkipReason $skip -RequiresCommand 'wevtutil.exe' -Action {
-            param($dest)
-            if ($listError) { throw "Cannot enumerate channels: $listError" }
-            # Export the channel through the Windows event-log service.
-            $windowMs=[long]$Policy.Hours*3600000
-            $query="*[System[TimeCreated[timediff(@SystemTime) <= $windowMs]]]"
-            & wevtutil.exe epl $channel $dest '/ow:false' "/q:$query"
-            if ($LASTEXITCODE -ne 0) { throw "wevtutil epl exit code: $LASTEXITCODE" }
-            if (-not (Test-Path -LiteralPath $dest -PathType Leaf)) { throw 'EVTX export did not create an output file.' }
-        }))
-    }
-
     # Opt-in and current-account only. History files may be locked or inconsistent
     # while browsers are running; errors are visible rather than silently ignored.
     $browserSkip = if ($BrowserHistory) { '' } else { 'User-artifact acquisition not enabled' }
@@ -543,7 +593,7 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.4.0-rc.3'
+        Version = '2.4.0-rc.4'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier

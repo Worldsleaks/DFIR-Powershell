@@ -1,6 +1,6 @@
 # ArtifactHog for Windows
 
-**Version:** `2.4.0-rc.3` · PowerShell 5.1 / 7.x
+**Version:** `2.4.0-rc.4` · PowerShell 5.1 / 7.x
 
 ArtifactHog acquires selected Windows endpoint artifacts into a local, case-specific evidence directory. It records individual collection outcomes and seals the output with SHA-256 hashes, then creates and verifies a ZIP for authorized offline analysis.
 
@@ -139,3 +139,15 @@ Process CreationDate and TCP CreationTime are exported as invariant UTC ISO 8601
 ## Collection-only workflow
 
 Use `-ArtifactsOnly` (alias of `-SkipArchive`). The sealed directory always retains original artifacts separately and an `artifact-catalog.json` with SHA-256, byte count, format, outcome and required privacy review. See [individual artifact guide](../analyst/ARTIFACT_GUIDE.md). No desktop or API connection is required.
+
+
+### Enterprise acquisition extensions (suite 3.17)
+
+Quick attempts Security, System, Defender, Sysmon and PowerShell channels, within
+the configured recent window; Standard/Deep additionally attempt installed WMI,
+Terminal Services, WinRM, Code Integrity, BITS, firewall, SMB and AppLocker
+channels. Access is attempted per channel and failures are recorded. Windows
+also records UDP endpoints, routing and neighbour tables, SMB sessions, firewall
+address/port filters, startup and WMI subscription metadata, drivers and selected
+Prefetch file metadata. Prefetch contents, Amcache, SRUM and filesystem journal
+parsing are not implemented. Windows byte controls remain soft between collectors.

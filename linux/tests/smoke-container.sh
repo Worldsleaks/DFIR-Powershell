@@ -60,7 +60,7 @@ assert processes and all("pid" in p and "command_line" not in p for p in process
 statuses = list(csv.DictReader((root / "acquisition-status.csv").open()))
 assert any(r["Artifact"] == "network/socket-owners.jsonl" for r in statuses)
 assert statuses and any(r["Status"] == "Collected" for r in statuses)
-assert any(r["Artifact"] == "logs/journal.txt" and r["Status"] == "Skipped" for r in statuses)
+assert any(r["Artifact"] == "logs/journal.jsonl" and r["Status"] == "Skipped" for r in statuses)
 archive = pathlib.Path(str(root) + ".zip")
 digest = pathlib.Path(str(archive) + ".sha256").read_text().split()[0]
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest

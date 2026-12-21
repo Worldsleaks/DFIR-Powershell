@@ -4,6 +4,7 @@ import collections
 import csv
 import datetime as dt
 import io
+import gzip
 import ipaddress
 import json
 import re
@@ -13,7 +14,7 @@ from .linux_events import auth_line, MAX_LINE
 
 MAX_EVENTS = 20000
 MAX_CORRELATIONS = 20000
-AUDIT = re.compile(r"\bmsg=audit\((\d{1,12})(?:\.(\d{1,6}))?:\d+\)")
+AUDIT = re.compile(r"\bmsg=audit\((\d{1,12})(?:\.(\d{1,6}))?:(\d{1,20})\)")
 AUDIT_TYPE = re.compile(r"\btype=([A-Z0-9_]{1,48})\b")
 
 def timestamp(value):
@@ -59,14 +60,15 @@ def proc_endpoint(value, width, byteorder):
     raw=b"".join(int(address[i:i+8],16).to_bytes(4,byteorder) for i in range(0,width,8))
     return str(ipaddress.ip_address(raw)),int(port,16)
 
-def bounded_lines(stream, limit=1024**2):
+def bounded_lines(stream, limit=1024**2, total_limit=512*1024**2):
     """Stop parsing an oversized physical record without allocating the rest."""
     if isinstance(stream,bytes): stream=io.BytesIO(stream)
-    i=0
+    i=0; total=0
     while True:
         line=stream.readline(limit+1)
         if not line: return
-        i+=1
+        i+=1;total+=len(line)
+        if total>total_limit: raise AnalysisLimitError("decoded bytes exceed limit")
         if len(line)>limit: raise AnalysisLimitError("physical record exceeds line cap")
         yield i,line
 
@@ -132,7 +134,7 @@ def build_timeline(evidence):
             with evidence.open_verified(name,cap=byte_cap) as stream:
                 try:
                     parser(name, stream)
-                except (ValueError, UnicodeError, csv.Error, RecursionError):
+                except (ValueError, UnicodeError, csv.Error, RecursionError, OSError, EOFError):
                     warnings.append({"artifact": name, "reason": "parser or analysis limit; some records may be omitted"})
         except AnalysisLimitError:
             warnings.append({"artifact":name,"reason":"analysis byte budget exceeded"})
@@ -163,7 +165,7 @@ def build_timeline(evidence):
                 omitted+=1
                 continue
             # /proc start ticks alone cannot establish UTC without clock tick frequency.
-            add(name,i,"process",None,{"pid":num(row["pid"]),"ppid":num(row.get("ppid")),"name":clean(row.get("name")),"image":clean(row.get("executable"),256),"start_ticks":uint64(row.get("start_ticks_since_boot"))})
+            add(name,i,"process",None,{"pid":num(row["pid"]),"ppid":num(row.get("ppid")),"name":clean(row.get("name")),"image":clean(row.get("executable"),256),"start_ticks":uint64(row.get("start_ticks_since_boot")),"user_cpu_ticks":uint64(row.get("user_cpu_ticks")),"system_cpu_ticks":uint64(row.get("system_cpu_ticks"))})
         if omitted:
             warnings.append({"artifact":name,"reason":f"{omitted} invalid process records omitted"})
 
@@ -184,6 +186,60 @@ def build_timeline(evidence):
         if omitted:
             warnings.append({"artifact":name,"reason":f"{omitted} invalid connection records omitted"})
 
+    def win_udp(name,data):
+        omitted=0
+        for i,row in source_rows(data,("OwningProcess","LocalAddress","LocalPort")):
+            if not row: omitted+=1;continue
+            pid=num(row.get("OwningProcess"));local=addr(row.get("LocalAddress"));port=num(row.get("LocalPort"),65535)
+            if pid is None or local is None or port is None: omitted+=1;continue
+            add(name,i,"network_connection",timestamp(row.get("CreationTime")),{"protocol":"udp","pid":pid,"local_address":local,"local_port":port,"remote_address":None,"remote_port":None,"state":"endpoint"})
+        if omitted:warnings.append({"artifact":name,"reason":f"{omitted} invalid UDP endpoints omitted"})
+
+    def linux_cpu(name,data):
+        omitted=0
+        for i,line in bounded_lines(data):
+            try:
+                row=strict_json(line)
+                pid=num(row.get("pid")); start=uint64(row.get("start_ticks_since_boot"))
+                user=uint64(row.get("user_ticks_delta")); system=uint64(row.get("system_ticks_delta"))
+                elapsed=num(row.get("sample_elapsed_ms"),2**63-1); clock=timestamp(row.get("observed_utc"))
+                if not pid or start is None or user is None or system is None or not elapsed or not clock:raise ValueError()
+            except (ValueError,AttributeError,UnicodeError,RecursionError):omitted+=1;continue
+            add(name,i,"process_cpu",clock,{"pid":pid,"start_ticks":start,"user_ticks_delta":user,"system_ticks_delta":system,"sample_elapsed_ms":elapsed},"collector_observation")
+        if omitted:warnings.append({"artifact":name,"reason":f"{omitted} CPU observations omitted"})
+
+    def journal_json(name,data):
+        omitted=0
+        for i,line in bounded_lines(data):
+            try:
+                row=strict_json(line)
+                micro=uint64(row.get("__REALTIME_TIMESTAMP"))
+                if micro is None:raise ValueError()
+                sec,us=divmod(int(micro),1000000)
+                ts=dt.datetime.fromtimestamp(sec,dt.timezone.utc).replace(microsecond=us).isoformat(timespec="microseconds").replace("+00:00","Z")
+                fields={}
+                boot=row.get("_BOOT_ID")
+                if isinstance(boot,str) and re.fullmatch(r"[a-fA-F0-9]{32}",boot):fields["boot_id"]=boot.lower()
+                pid=num(row.get("_PID"))
+                if pid is not None:fields["pid"]=pid
+                program=row.get("SYSLOG_IDENTIFIER") or row.get("_COMM")
+                message=row.get("MESSAGE")
+                if isinstance(program,str) and re.fullmatch(r"sshd(?:-session)?|sudo|passwd|chpasswd",program) and isinstance(message,str) and len(message)<=MAX_LINE:
+                    proc=program+(f"[{pid}]" if pid else "")
+                    auth=auth_line(f"{ts} journal {proc}: {message}")
+                    if auth: fields.update(auth["fields"])
+                unit=row.get("_SYSTEMD_UNIT")
+                if isinstance(unit,str) and re.fullmatch(r"[A-Za-z0-9_.@:-]{1,160}",unit):fields["unit"]=unit
+                if isinstance(program,str) and re.fullmatch(r"[A-Za-z0-9_.@:-]{1,80}",program):fields["program"]=program
+            except (ValueError,AttributeError,UnicodeError,RecursionError,OverflowError,OSError):omitted+=1;continue
+            add(name,i,"log_event",ts,fields)
+        if omitted:warnings.append({"artifact":name,"reason":f"{omitted} malformed journal records omitted"})
+
+    def rotated_log(name,data):
+        if name.endswith(".gz"):
+            with gzip.GzipFile(fileobj=data,mode="rb") as decoded:text_logs(name,decoded)
+        else:text_logs(name,data)
+
     def win_install(name,data):
         omitted=0
         for i,row in source_rows(data, ("TimeCreatedUtc","Id","RecordId")):
@@ -200,7 +256,7 @@ def build_timeline(evidence):
     def text_logs(name,data):
         omitted=0;unresolved=0;oversized=0
         # Parse bounded lines without allocating a second copy of the entire log.
-        for i,raw in bounded_lines(data):
+        for i,raw in bounded_lines(data,total_limit=128*1024**2):
             if len(raw)>MAX_LINE:
                 oversized+=1;continue
             line=raw.decode("utf-8",errors="replace").rstrip("\r\n")
@@ -215,6 +271,7 @@ def build_timeline(evidence):
                         seconds=int(match[1]); micros=int((match[2] or "").ljust(6,"0"))
                         t=dt.datetime.fromtimestamp(seconds,dt.timezone.utc).replace(microsecond=micros).isoformat(timespec="microseconds").replace("+00:00","Z")
                         event_type="audit_event"
+                        fields["audit_serial"]=match[3]
                         typ=AUDIT_TYPE.search(line)
                         if typ: fields["audit_type"]=typ[1]
                     except (ValueError,OverflowError,OSError):
@@ -297,7 +354,7 @@ def build_timeline(evidence):
             warnings.append({"artifact":name,"reason":"EVTX has omitted records or reached decoder limit"})
     if evidence.info["platform"] == "Windows":
         plan=[("System Information/Processes.csv",win_process),
-              ("System Information/Active Connections.csv",win_connection)]
+              ("System Information/Active Connections.csv",win_connection),("System Information/UDP Endpoints.csv",win_udp)]
         evtx_names=sorted((n for n in evidence.manifest if n.startswith("Event Viewer/") and n.count("/")==1 and n.lower().endswith(".evtx")),
                           key=lambda n: (not n.lower().endswith("/security.evtx"),n))
         plan.extend((name,windows_events) for name in evtx_names[:32])
@@ -308,8 +365,12 @@ def build_timeline(evidence):
     else:
         plan=[("system/processes.jsonl",linux_process)]
         plan.extend((name,linux_socket) for name in ("network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"))
-        plan.extend([("network/socket-owners.jsonl",socket_owners),("logs/classic/auth.log.tail",text_logs),("logs/classic/secure.tail",text_logs),("logs/journal.txt",text_logs)])
-        plan.extend(("logs/classic/"+basename+".tail",text_logs) for basename in ("syslog","messages","kern.log","audit_audit.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"))
+        plan.extend([("network/socket-owners.jsonl",socket_owners),("logs/classic/auth.log.tail",text_logs),("logs/classic/secure.tail",text_logs),("logs/classic/audit_audit.log.tail",text_logs),("logs/journal.jsonl",journal_json),("logs/journal.txt",text_logs),("system/process-cpu.jsonl",linux_cpu)])
+        plan.extend(("logs/classic/"+basename+".tail",text_logs) for basename in ("syslog","messages","kern.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"))
+        rotations=sorted(n for n in evidence.manifest if re.fullmatch(r"logs/rotated/(?:auth\.log|secure|audit_audit\.log|syslog|messages|kern\.log|cron|daemon\.log|dpkg\.log|yum\.log|dnf\.log|zypp_history|apk\.log)(?:\.[1-9][0-9]{0,2}|[-.][0-9]{8})(?:\.gz)?",n))
+        plan.extend((name,rotated_log) for name in rotations[:100])
+        if len(rotations)>100:
+            limited=True; warnings.append({"reason":"rotated log source cap reached"})
     remaining_sources=sum(name in evidence.manifest for name,_ in plan)
     for name,parser in plan:
         parse(name,parser)

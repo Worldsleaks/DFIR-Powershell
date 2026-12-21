@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "2.5.0-rc.2"
+const version = "2.5.0-rc.3"
 const mib int64 = 1024 * 1024
 
 type config struct {

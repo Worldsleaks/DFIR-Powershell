@@ -26,6 +26,7 @@ func catalogFormat(path string) string {
  case ".jsonl": return "jsonl"
  case ".csv": return "csv"
  case ".tsv": return "tsv"
+ case ".gz": return "gzip"
  case ".txt", ".tail", ".log": return "text"
  case ".evtx": return "evtx"
  default: return "binary-or-unknown"
