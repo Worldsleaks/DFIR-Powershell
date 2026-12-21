@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.33.0 — Multi-Host Forensic Investigation
+
+- Verify nested acquisition inventories, original evidence identity, chunk/record references and coverage metadata against the enterprise bundle.
+- Per-acquisition adaptive review with host grouping; source-clock peer IP and non-temporal Linux file content hash candidate links; copied artifact overlap excluded.
+- Bounded timeline reference index, host-pair CSV and bilingual offline review. GUI, standalone CLI and release campaign gate. [Operator guide](analyst/MULTIHOST_GUIDE.md).
+
 ## 3.32.0 — Adaptive Incident Response
 
 - Offline scenario-selected, checksum-gated follow-up planner with per-family outcomes, source references and separate acquisition/decoder review actions.

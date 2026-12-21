@@ -146,4 +146,8 @@ checkpoints; 3.33 multi-host investigation, 3.34 ChronoForge,
 
 ## 3.32.0 — Adaptive Incident Response
 
-Stable [v3.32.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.32.0) published after 22/22 release jobs passed. See [operator guide](analyst/ADAPTIVE_IR_GUIDE.md). Ten review-only scenarios, a verified evidence-gap planner, additive collector profiles, and bilingual offline plans. Multi-host adaptive planning remains future work.
+Stable [v3.32.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.32.0) published after 22/22 release jobs passed. See [operator guide](analyst/ADAPTIVE_IR_GUIDE.md). Ten review-only scenarios, a verified evidence-gap planner, additive collector profiles, and bilingual offline plans. Multi-host adaptive planning extends this milestone in 3.33.0.
+
+## 3.33.0 — Multi-Host Forensic Investigation
+
+Implemented in source; release validation pending. [Operator guide](analyst/MULTIHOST_GUIDE.md). Verified enterprise-bundle investigation, per-acquisition planning, clock-separated references and conservative pairwise links. ChronoForge advanced integration remains the 3.34 milestone.

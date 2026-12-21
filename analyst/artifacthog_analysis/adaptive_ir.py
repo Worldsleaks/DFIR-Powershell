@@ -82,8 +82,8 @@ def select_families(platform, scenario, families):
         raise ValueError("families require custom scenario")
     return tuple(known) if scenario == "general" else tuple(f for f in SCENARIOS[scenario] if f in known)
 
-def plan(source, expected, output, scenario="general", families=()):
-    bundle = Derivatives(source, expected)
+def assess_bundle(bundle, scenario="general", families=()):
+    """Validate acquisition metadata and return a review-only plan without writing."""
     if any("/" in name for name in bundle.members):
         raise ValueError("select a single acquisition AI-ready folder, not a multi-host bundle")
     context = metadata(bundle, "00_case_context.json", EXPORT_SCHEMA)
@@ -223,6 +223,12 @@ def plan(source, expected, output, scenario="general", families=()):
               "scope_notes": [PLATFORM_NOTES[platform][f] for f in selection if f in PLATFORM_NOTES[platform]]
                   + ([PLATFORM_NOTES["Windows"]["containers"]] if scenario == "container-incident" and platform == "Windows" else []),
               "notice": "Review-only plan, not a compromise verdict, completeness score or authorization. Selected sources may be non-equivalent. Hash verification establishes consistency, not authenticity. Preserve originals; authorize each follow-up separately."}
+    return result
+
+def plan(source, expected, output, scenario="general", families=()):
+    bundle = Derivatives(source, expected)
+    result = assess_bundle(bundle, scenario, families)
+    platform, profile, actions = result["platform"], result["suggested_collector_profile"], result["actions"]
     target = safe_output(output, source)
     target.mkdir(mode=0o700)
     with exclusive(target / "INCOMPLETE") as f:

@@ -5,6 +5,7 @@ import datetime as dt
 import csv
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -37,6 +38,7 @@ ENUMS={"tcp","udp","IPv4","IPv6","endpoint","ssh_success","ssh_failure","sudo_ro
        "Running","Stopped","Automatic","Manual","Disabled","True","False","true","false"}
 NUMERIC_FIELDS=CONSTANT_FIELDS-{"protocol","type","state","action","auth_method","address_family","state_code","audit_type","status_code","substatus_code","kind","legacy_clock","enabled"}
 IP_FIELDS={"local_address","remote_address","source_ip","destination_ip","ipaddress","nexthop"}
+PEER_IP_FIELDS={"remote_address","source_ip","destination_ip","ipaddress"}
 ACCOUNT_FIELDS={"account","user","name_account","clientusername","startname","username","userid","groupid"}
 PATH_FIELDS={"image","parent_image","target_filename","process_name","executable","path","home","shell","pathname"}
 # No raw message, command arguments, browser records, credentials, or arbitrary unknown fields.
@@ -82,6 +84,16 @@ def encoded(value):
 
 def digest(path):
     with path.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+
+def ip_scope(value):
+    """Coarse peer class only; do not reveal raw addresses or subnet."""
+    normalized=addr(value)
+    if not normalized:return None
+    ip=ipaddress.ip_address(normalized)
+    if getattr(ip,"ipv4_mapped",None) is not None:ip=ip.ipv4_mapped
+    if ip.is_unspecified or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or str(ip)=="255.255.255.255":
+        return "excluded"
+    return "global" if ip.is_global else "non_global"
 
 class Privacy:
     def __init__(self,identifiers=False):
@@ -260,7 +272,8 @@ def export_evidence(e,dest,*,identifiers=False,chunk_bytes=2*1024**2,chunk_recor
         row={"schema":SCHEMA,"record_kind":"event","category":category,"event_id":reference["artifact_id"]+":"+str(reference["record"]),
              "timestamp_utc":event["timestamp"] if event["time_basis"] not in OBSERVATION_BASES else None,
              "observation_utc":event["timestamp"] if event["time_basis"] in OBSERVATION_BASES else None,
-             "time_basis":event["time_basis"],"event_type":event["type"],"fields":fields,"evidence":reference}
+             "time_basis":event["time_basis"],"event_type":event["type"],"fields":fields,"evidence":reference,
+             "peer_ip_scopes":{k:ip_scope(event["fields"].get(k)) for k in sorted(PEER_IP_FIELDS) if fields.get(k)}}
         if emit(category,row):event_exported[source["artifact"]]+=1
         else:event_omitted[source["artifact"]]+=1
         # Candidates, not maliciousness claims. Bound the exact distinct index.

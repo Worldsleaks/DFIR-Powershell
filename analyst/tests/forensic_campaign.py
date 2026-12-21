@@ -188,6 +188,14 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
                 checksum,name=line.split("  ",1)
                 require(sha(bundle/name)==checksum,"enterprise derivative digest mismatch")
             require(not list(bundle.rglob("*.sqlite")),"raw case db disclosed")
+            multihost=base/"multihost"
+            subprocess.run([str(desktop),"multihost","--input",str(bundle),"--sha256",sha(bundle/"SHA256SUMS"),"--output",str(multihost),"--scenario","lateral-movement"],check=True,timeout=120)
+            investigation=json.loads((multihost/"00_investigation.json").read_text())
+            require(len(investigation["hosts"])==2 and investigation["acquisitions"]==2 and investigation["timeline_records"]>0 and investigation["execution_authorized"] is False,"frozen multi-host investigation failed")
+            require((multihost/"INVESTIGATION_EN.md").is_file() and (multihost/"INVESTIGATION_ES.md").is_file(),"multi-host report locales missing")
+            require(not (multihost/"INCOMPLETE").exists(),"multi-host output incomplete")
+            for line in (multihost/"SHA256SUMS").read_text().splitlines():
+                checksum,name=line.split("  ",1);require(sha(multihost/name)==checksum,"multi-host derivative checksum mismatch")
             # Native extracted binary readers exercised in the frozen desktop.
             from test_deep_323 import pf,usn,mft
             from corpus_327 import amcache,system,shim_blob
