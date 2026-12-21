@@ -5,13 +5,14 @@ on:
       - '.github/workflows/release.yml'
       - '.github/workflows/validate-*.yml'
       - 'scripts/package-release.py'
+      - 'scripts/package-analyst.py'
       - 'scripts/test_package_release.py'
   workflow_dispatch:
     inputs:
       tag:
         description: 'Release candidate tag (vX.Y.Z-rc.N)'
         required: true
-        default: 'v2.4.0-rc.1'
+        default: 'v3.0.0-rc.1'
         type: string
 permissions:
   contents: read
@@ -25,8 +26,10 @@ jobs:
     uses: ./.github/workflows/validate-linux.yml
   verifier:
     uses: ./.github/workflows/validate-verify.yml
+  analyst:
+    uses: ./.github/workflows/validate-analyst.yml
   assemble:
-    needs: [windows, linux, verifier]
+    needs: [windows, linux, verifier, analyst]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -107,5 +110,5 @@ jobs:
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --draft --prerelease --latest=false \
             --title "ArtifactHog $TAG" \
-            --notes "Release candidate: validated CI builds of Windows collector, Linux collector and offline verifier. See README for component versions and release inventory for asset hashes and scope. No enterprise certification. SHA-256 checksums, scoped CycloneDX SBOM and GitHub build provenance included. Verify before use on authorized systems."
+            --notes "Release candidate: validated CI builds of Windows collector, Linux collector, offline verifier and analyst source distribution (timeline, reports, local MCP). See README for component versions and release inventory for asset hashes and scope. No enterprise certification. SHA-256 checksums, scoped CycloneDX SBOM and GitHub build provenance included. Verify before use on authorized systems."
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

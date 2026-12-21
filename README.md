@@ -2,21 +2,22 @@
 
 ![ArtifactHog — Cross-platform DFIR](assets/artifacthog-banner.png)
 
-**Cross-platform DFIR · Live evidence acquisition for Incident Response**
+**Cross-platform DFIR · Evidence acquisition, verification and offline forensic analysis**
 
 [![Windows CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml)
 [![Verifier CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-verify.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-verify.yml)
+[![Analyst CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-analyst.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-analyst.yml)
 [![Linux CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml)
 
 *Dig deeper. Preserve evidence.*
 
-ArtifactHog is an independent, cross-platform collection toolkit for digital forensics and incident response. It acquires selected live system artifacts from authorized endpoints, records the outcome of each collector, and packages evidence for offline analysis with SHA-256 integrity verification.
+ArtifactHog is an independent, cross-platform collection toolkit for digital forensics and incident response. It acquires selected live system artifacts from authorized endpoints, records the outcome of each collector, and packages evidence for offline analysis with SHA-256 integrity verification. The independent analyst engine normalizes selected artifacts, generates evidence-linked reports and provides a strictly local, read-only MCP interface.
 
 Windows and Linux are first-class, independently maintained collectors. Select the appropriate platform; neither requires the other.
 
 ## Releases
 
-The suite release-candidate pipeline prepares permanent downloadable packages after all collector and verifier validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+The current source suite candidate is **3.0.0-rc.1** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
 
 ## Acquisition profiles
 
@@ -73,6 +74,22 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 ./artifacthog-verify-linux-amd64 --json /mnt/evidence/DFIR-example.zip
 ```
 
+## Analyze verified evidence
+
+The [ArtifactHog Analyst](analyst/README.md) module runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+
+```bash
+cd analyst
+python -m artifacthog_analysis.timeline /evidence/case.zip --verifier /trusted/artifacthog-verify --sha256 EXPECTED_SHA256 --output /analysis/timeline.json
+python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/artifacthog-verify --sha256 EXPECTED_SHA256 --output /analysis/report-001
+```
+
+- **Timeline:** UTC normalization, original or observed timestamp basis, artifact SHA-256 and source record; candidate PID parent/connection links.
+- **Reports:** offline HTML, full JSON, event CSV and correlation CSV; new output directory only.
+- **MCP:** optional official Python SDK; local stdio, explicit consent to model access, fixed authorized case root and verifier, redacted read-only tools. See the [MCP configuration guide](analyst/README.md#mcp-server-300-candidate). A client may send results to a remote model; obtain approval and use protected offline copies.
+
+The analyst supports selected process, Windows TCP and MSI records, Linux journal and unambiguous classic/audit timestamps. Native EVTX and browser databases, Linux socket ownership, ambiguous syslog timestamps and exhaustive incident attribution are not yet decoded. Candidate associations do not establish compromise or attribution.
+
 ## Artifact coverage
 
 | Domain | Windows | Linux |
@@ -114,6 +131,8 @@ Hashes support integrity checks, not signatures or a complete chain of custody. 
 
 ```text
 ArtifactHog/
+├── analyst/                 # Offline timeline, reporting and MCP server
+├── profiles/                # Shared acquisition policy
 ├── verify/                  # Independent offline verifier
 ├── schemas/                 # Versioned evidence contract
 ├── assets/
@@ -136,7 +155,9 @@ ArtifactHog/
 ├── .github/workflows/
 │   ├── validate-windows.yml
 │   ├── validate-linux.yml
-│   └── validate-verify.yml
+│   ├── validate-verify.yml
+│   ├── validate-analyst.yml
+│   └── release.yml
 └── README.md
 ```
 
@@ -144,11 +165,12 @@ ArtifactHog/
 
 - **Windows:** parser and synthetic evidence-integrity tests on Windows PowerShell 5.1 and PowerShell 7.
 - **Linux:** unit tests, static analysis, four static architecture builds and unprivileged amd64 container smoke tests on Debian, Ubuntu, Alpine, Rocky Linux, Amazon Linux and openSUSE.
+- **Analyst:** synthetic Windows/Linux evidence, ZIP/directory verification, timeline correlation, report escaping and MCP SDK protocol tests on Windows, Linux and macOS.
 - **Scope:** CI does not certify complete acquisition on real enterprise machines. Full systemd, MDE Live Response, legacy kernel, hardened environment and native non-amd64 testing remain pending.
 
 ## Migration from ODIN
 
-ArtifactHog was previously named ODIN / DFIR-Powershell. This reorganization places both collectors at the same level. The old root `Odin.ps1` path has moved to `windows/ArtifactHog.ps1`; Linux executable names and new acquisition log filenames have changed. The existing collector versions, CLI options and evidence manifest/status contract are retained. Update automation that references the prior paths or `Odin.log`. Existing evidence is not changed.
+ArtifactHog was previously named ODIN / DFIR-Powershell. This reorganization places both collectors at the same level. The old root `Odin.ps1` path has moved to `windows/ArtifactHog.ps1`; Linux executable names and new acquisition log filenames have changed. Existing evidence manifest/status contract remains supported; profile defaults and opt-in command-line collection have changed. Review collector guides before upgrading. Update automation that references the prior paths or `Odin.log`. Existing evidence is not changed.
 
 ## Maintainer
 

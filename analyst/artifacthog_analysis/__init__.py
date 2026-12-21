@@ -1,2 +1,2 @@
-"""Read-only, offline ArtifactHog analysis."""
-__version__ = "2.5.0-rc.1"
+"""ArtifactHog offline forensic analysis."""
+__version__ = "3.0.0-rc.1"

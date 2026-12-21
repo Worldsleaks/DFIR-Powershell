@@ -9,6 +9,7 @@ import subprocess
 import pathlib
 
 GROUPS = {
+    "artifacthog-analyst": ["artifacthog-analyst.zip"],
     "artifacthog-windows": ["ArtifactHog.ps1"],
     "artifacthog-linux-binaries": [
         f"artifacthog-linux-{arch}" for arch in ("amd64", "arm64", "ppc64le", "s390x")
@@ -52,7 +53,7 @@ def generate_sbom(dest, tag, commit, records):
             "properties": [{"name": "artifacthog:version-scope", "value": "suite release"}],
         })
         refs = []
-        if name != "ArtifactHog.ps1":
+        if name not in ("ArtifactHog.ps1", "artifacthog-analyst.zip"):
             info = subprocess.run(["go", "version", "-m", str(dest / name)],
                                   check=True, capture_output=True, text=True).stdout
             for lib, ver in go_components(info):
@@ -72,7 +73,7 @@ def generate_sbom(dest, tag, commit, records):
             "component": {"type": "application", "bom-ref": "suite", "name": "ArtifactHog", "version": tag[1:]},
             "properties": [
                 {"name": "artifacthog:source-commit", "value": commit},
-                {"name": "artifacthog:scope", "value": "released files and embedded Go module/toolchain metadata; standard library grouped; external OS/PowerShell components excluded"},
+                {"name": "artifacthog:scope", "value": "released files and embedded Go module/toolchain metadata; standard library grouped; external OS/PowerShell/Python runtime and optional MCP dependencies excluded"},
             ],
         },
         "components": components,
@@ -121,7 +122,7 @@ def package(source, dest, tag, commit, include_sbom=False):
     inventory = {
         "release": tag,
         "source_commit": commit,
-        "scope": "distributed executable and script files; not a dependency SBOM",
+        "scope": "distributed executable, script and source archive files; not a dependency SBOM",
         "assets": records,
     }
     (dest / "release-inventory.json").write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")

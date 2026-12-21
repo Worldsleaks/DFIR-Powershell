@@ -1,0 +1,32 @@
+"""Build the analyst source ZIP without bundling dependencies or test evidence."""
+import argparse
+import hashlib
+from pathlib import Path
+import zipfile
+
+FILES = ["README.md","requirements-mcp.txt","artifacthog_analysis/__init__.py",
+         "artifacthog_analysis/evidence.py","artifacthog_analysis/timeline.py",
+         "artifacthog_analysis/report.py","artifacthog_analysis/mcp_server.py"]
+
+def package(source,dest):
+    dest.mkdir()
+    target=dest/"artifacthog-analyst.zip"
+    with zipfile.ZipFile(target,"x",compression=zipfile.ZIP_DEFLATED) as z:
+        for name in sorted(FILES):
+            path=source/name
+            if not path.is_file() or path.is_symlink():
+                raise ValueError(f"missing or unsafe source: {name}")
+            info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
+            info.compress_type=zipfile.ZIP_DEFLATED
+            info.external_attr=0o100644<<16
+            z.writestr(info,path.read_bytes())
+    with target.open("rb") as f:
+        digest=hashlib.file_digest(f,"sha256").hexdigest()
+    (dest/"SHA256SUMS").write_text(f"{digest}  {target.name}\n",encoding="ascii")
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("source",type=Path);p.add_argument("destination",type=Path)
+    a=p.parse_args();package(a.source,a.destination)
+if __name__=="__main__":
+    main()

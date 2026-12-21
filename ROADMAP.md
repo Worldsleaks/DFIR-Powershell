@@ -1,13 +1,21 @@
 # Roadmap
 
-The project advances through independently useful changes and validated release candidates. This is a proposed roadmap, not a delivery schedule or claim of current support.
+The source suite is a release candidate, not an enterprise certification. Each milestone has independent validation and documented scope.
 
-| Milestone | Work and acceptance |
+| Milestone | Implemented source scope |
 |---|---|
-| 2.2 candidate | Versioned common evidence envelope, independent verifier, automated candidate packaging, checksums and provenance. |
-| 2.3 | Opt-in acquisition profiles and resource budgets across both collectors; cancellation, partial output preservation and regression tests. |
-| 2.4 | Enterprise lab validation for Windows Server/MDE, systemd/auditd, container scope, restricted users, legacy kernels and native non-amd64 architectures. Publish measured coverage rather than claims. |
-| 2.5 | Document operator custody procedures and privacy controls; independently validate evidence handling and review sensitive artifacts. |
-| 3.0 target | Offline timeline and report generation from already acquired artifacts, versioned normalization and transparent optional ATT&CK categorization; modular collector boundaries and expanded CI. |
+| 2.2 | Evidence contract, independent verifier, candidate packaging and provenance |
+| 2.3 | Quick, Standard and Deep acquisition profiles, both collectors |
+| 2.4 | Linux streaming size/duration budgets and signals; Windows cooperative cancellation and soft targets |
+| 2.5 | Verified offline normalized timeline and tentative PID correlation |
+| 2.6 | Offline HTML, CSV and JSON reports |
+| 3.0 candidate | Local stdio MCP server with explicitly approved, read-only case catalog; analyst source distribution |
 
-The initial candidates are not disk/memory images, completeness guarantees, incident detection engines or production certifications.
+## Next steps
+
+- Native EVTX decoding, Linux socket-to-process attribution with observed-time constraints, journal structured records, optional trusted timezone policy.
+- Representative enterprise lab validation: Windows Server/MDE, systemd/auditd, container scope, restricted users, legacy kernels and native non-amd64 CPUs.
+- Independent forensic validation and documented custody procedures, privacy review, reproducibility, dependency lockfiles and security assessment.
+- Expand correlation beyond PID observations only after adding validated identity and time semantics.
+
+Candidates are not disk/memory images, completeness guarantees, incident detection engines, or production certifications.
