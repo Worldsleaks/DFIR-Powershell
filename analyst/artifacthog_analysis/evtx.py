@@ -1,5 +1,7 @@
 """Bounded local Windows EVTX decoding; no messages or command lines exported."""
 import argparse
+import io
+import shutil
 import ipaddress
 import json
 import os
@@ -11,8 +13,8 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 MAX_XML = 256 * 1024
-MAX_RECORDS = 2000
-MAX_OUTPUT = 4 * 1024**2
+MAX_RECORDS = 20000
+MAX_OUTPUT = 16 * 1024**2
 NS = {"e":"http://schemas.microsoft.com/win/2004/08/events/event"}
 
 def text(value, limit=256):
@@ -83,7 +85,7 @@ def parse_xml(xml):
 
 def decode_file(path):
     from Evtx.Evtx import Evtx
-    parsed=[];omitted=0;limited=False
+    parsed=[];omitted=0;limited=False;out_bytes=0
     with Evtx(str(path)) as log:
         for i,record in enumerate(log.records(),1):
             if i>MAX_RECORDS:
@@ -92,24 +94,30 @@ def decode_file(path):
             try:
                 event=parse_xml(record.xml())
                 event["record"]=i
+                out_bytes+=len(json.dumps(event,ensure_ascii=True,separators=(",",":")).encode())+1
+                if out_bytes>MAX_OUTPUT-1024:
+                    limited=True; break
                 parsed.append(event)
             except (ValueError,ET.ParseError,UnicodeError,RecursionError,RuntimeError,IndexError):
                 omitted+=1
     return {"records":parsed,"omitted":omitted,"limited":limited}
 
 def decode_bytes(data):
+    return decode_stream(io.BytesIO(data))
+
+def decode_stream(source):
     # Private temporary copy of the exact verified member, never extract its path.
     with tempfile.TemporaryDirectory(prefix="artifacthog-evtx-") as directory:
         path=Path(directory)/"verified.evtx"
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
         with os.fdopen(fd,"wb") as out:
-            out.write(data)
+            shutil.copyfileobj(source,out,1024**2)
         try:
             worker=([sys.executable,"--internal-evtx-worker"] if getattr(sys,"frozen",False) else
                     [sys.executable,"-m","artifacthog_analysis.evtx"])
             result=subprocess.run(worker+["--worker",str(path)],
                                   stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                                  timeout=15,check=False)
+                                  timeout=45,check=False)
         except subprocess.TimeoutExpired as exc:
             raise ValueError("EVTX parser time limit exceeded") from exc
         if result.returncode or len(result.stdout)>MAX_OUTPUT:

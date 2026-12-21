@@ -7,7 +7,7 @@ import io
 import ipaddress
 import json
 import re
-from .evidence import Evidence, AnalysisLimitError, safe_output, strict_json
+from .evidence import Evidence, AnalysisLimitError, safe_output, strict_json, MAX_STREAM_TOTAL
 from . import __version__
 from .linux_events import auth_line, MAX_LINE
 
@@ -59,8 +59,19 @@ def proc_endpoint(value, width, byteorder):
     raw=b"".join(int(address[i:i+8],16).to_bytes(4,byteorder) for i in range(0,width,8))
     return str(ipaddress.ip_address(raw)),int(port,16)
 
+def bounded_lines(stream, limit=1024**2):
+    """Stop parsing an oversized physical record without allocating the rest."""
+    if isinstance(stream,bytes): stream=io.BytesIO(stream)
+    i=0
+    while True:
+        line=stream.readline(limit+1)
+        if not line: return
+        i+=1
+        if len(line)>limit: raise AnalysisLimitError("physical record exceeds line cap")
+        yield i,line
+
 def source_rows(data, required):
-    reader = csv.DictReader(io.StringIO(data.decode("utf-8-sig", errors="strict"), newline=""))
+    reader = csv.DictReader((line.decode("utf-8-sig" if i==1 else "utf-8", errors="strict") for i,line in bounded_lines(data, 1024**2)))
     header = reader.fieldnames or []
     if len(set(header)) != len(header) or not set(required).issubset(header):
         raise ValueError("invalid CSV header")
@@ -78,15 +89,19 @@ def build_timeline(evidence):
         state = row.get("Status") or "Unknown"
         counts[state] += 1
         if row.get("Artifact"):
-            observed[row["Artifact"]] = timestamp(row.get("EndedUtc"))
-            states[row["Artifact"]] = state
-    collection_limited = evidence.meta.get("Status") == "Partial" or bool(counts["Partial"] or counts["Failed"])
+            name=row["Artifact"].replace("\\","/")
+            observed[name] = timestamp(row.get("EndedUtc"))
+            states[name] = state
+            coverage[name] = {"events":0,"status":"not_parsed" if name in evidence.manifest else "not_collected","collection_status":state}
+    collection_limited = evidence.meta.get("Status") == "Partial" or bool(counts["Partial"] or counts["Failed"] or counts["Unavailable"])
     default_time = timestamp(evidence.meta.get("CollectionEndedUtc"))
     if not default_time:
         raise ValueError("acquisition has no valid UTC observation timestamp")
 
+    source_limit=MAX_EVENTS
+    remaining_sources=0
     def add(name, row, kind, event_time=None, fields=None, time_basis=None):
-        if len(events) >= MAX_EVENTS:
+        if len(events) >= min(MAX_EVENTS,source_limit):
             raise AnalysisLimitError("event cap reached")
         # No raw messages, command-line arguments, browser contents or account credentials.
         source = {"artifact": name, "record": row, "sha256": evidence.manifest[name][1]}
@@ -96,25 +111,31 @@ def build_timeline(evidence):
         events.append(event)
 
     def parse(name, parser):
-        nonlocal limited
+        nonlocal limited, source_limit, remaining_sources
         if name not in evidence.manifest:
             if name in states:
                 coverage[name] = {"events":0,"status":"not_collected","collection_status":states[name]}
             return
         before=len(events)
+        # Distribute the remaining budget across sources; unused quota carries forward.
+        # With enough events, every present source gets at least one slot.
+        share=max(1,(MAX_EVENTS-before)//max(1,remaining_sources))
+        source_limit=before+share
+        remaining_sources-=1
         warning_count=len(warnings)
         coverage[name]={"events":0,"status":"parsed","collection_status":states.get(name,"Unknown")}
         try:
             # Integrity errors deliberately propagate; only policy limits and parser
             # failures may produce a partial timeline.
-            data = evidence.read(name)
+            # Reserve small-source byte capacity even if an earlier member is large.
+            byte_cap=max(0,MAX_STREAM_TOTAL-evidence.stream_total-remaining_sources*4*1024**2)
+            with evidence.open_verified(name,cap=byte_cap) as stream:
+                try:
+                    parser(name, stream)
+                except (ValueError, UnicodeError, csv.Error, RecursionError):
+                    warnings.append({"artifact": name, "reason": "parser or analysis limit; some records may be omitted"})
         except AnalysisLimitError:
             warnings.append({"artifact":name,"reason":"analysis byte budget exceeded"})
-        else:
-            try:
-                parser(name, data)
-            except (ValueError, UnicodeError, csv.Error, RecursionError):
-                warnings.append({"artifact": name, "reason": "parser or analysis limit; some records may be omitted"})
         coverage[name]["events"]=len(events)-before
         if len(warnings)>warning_count:
             coverage[name]["status"]="limited"
@@ -133,7 +154,7 @@ def build_timeline(evidence):
 
     def linux_process(name,data):
         omitted=0
-        for i,line in enumerate(io.BytesIO(data),1):
+        for i,line in bounded_lines(data):
             try:
                 row=strict_json(line)
                 if not isinstance(row,dict) or num(row.get("pid")) is None:
@@ -179,7 +200,7 @@ def build_timeline(evidence):
     def text_logs(name,data):
         omitted=0;unresolved=0;oversized=0
         # Parse bounded lines without allocating a second copy of the entire log.
-        for i,raw in enumerate(io.BytesIO(data),1):
+        for i,raw in bounded_lines(data):
             if len(raw)>MAX_LINE:
                 oversized+=1;continue
             line=raw.decode("utf-8",errors="replace").rstrip("\r\n")
@@ -187,7 +208,7 @@ def build_timeline(evidence):
             t=timestamp(first[0]) if first else None
             event_type="log_event"
             fields={}
-            if name.endswith("audit_audit.log.tail"):
+            if "audit_audit.log" in name:
                 match=AUDIT.search(line)
                 if match:
                     try:
@@ -228,7 +249,7 @@ def build_timeline(evidence):
         width=32 if name.endswith("6.txt") else 8
         protocol="tcp" if "proc-tcp" in name else "udp"
         omitted=0
-        for i,line in enumerate(io.BytesIO(data),1):
+        for i,line in bounded_lines(data):
             parts=line.split()
             if i==1 and b"local_address" in parts:
                 continue
@@ -251,7 +272,7 @@ def build_timeline(evidence):
             warnings.append({"artifact":name,"reason":f"{omitted} malformed socket rows omitted"})
 
     def socket_owners(name,data):
-        for i,line in enumerate(io.BytesIO(data),1):
+        for i,line in bounded_lines(data):
             try:
                 row=strict_json(line)
                 if not isinstance(row,dict): raise ValueError()
@@ -265,8 +286,8 @@ def build_timeline(evidence):
                 warnings.append({"artifact":name,"reason":"invalid or different namespace socket owner omitted"})
                 if len(warnings)>100: raise AnalysisLimitError("warning limit")
     def windows_events(name,data):
-        from .evtx import decode_bytes
-        decoded=decode_bytes(data)
+        from .evtx import decode_stream
+        decoded=decode_stream(data)
         omitted=decoded["omitted"]
         for record in decoded["records"]:
             ts=timestamp(record["timestamp"])
@@ -275,26 +296,23 @@ def build_timeline(evidence):
         if omitted or decoded["limited"]:
             warnings.append({"artifact":name,"reason":"EVTX has omitted records or reached decoder limit"})
     if evidence.info["platform"] == "Windows":
-        parse("System Information/Processes.csv",win_process)
-        parse("System Information/Active Connections.csv",win_connection)
-        parse("System Information/Recently Installed Software.csv",win_install)
-        evtx_names=sorted(n for n in evidence.manifest if n.startswith("Event Viewer/") and n.count("/")==1 and n.lower().endswith(".evtx"))
-        for name in evtx_names[:12]:
-            parse(name,windows_events)
-        if len(evtx_names)>12:
+        plan=[("System Information/Processes.csv",win_process),
+              ("System Information/Active Connections.csv",win_connection)]
+        evtx_names=sorted((n for n in evidence.manifest if n.startswith("Event Viewer/") and n.count("/")==1 and n.lower().endswith(".evtx")),
+                          key=lambda n: (not n.lower().endswith("/security.evtx"),n))
+        plan.extend((name,windows_events) for name in evtx_names[:32])
+        plan.append(("System Information/Recently Installed Software.csv",win_install))
+        if len(evtx_names)>32:
             limited=True
             warnings.append({"reason":"EVTX channel cap reached"})
     else:
-        # Preserve volatile process/socket evidence before high-volume historical logs.
-        parse("system/processes.jsonl",linux_process)
-        for name in ("network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"):
-            parse(name,linux_socket)
-        parse("network/socket-owners.jsonl",socket_owners)
-        parse("logs/classic/auth.log.tail",text_logs)
-        parse("logs/classic/secure.tail",text_logs)
-        parse("logs/journal.txt",text_logs)
-        for basename in ("syslog","messages","kern.log","audit_audit.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"):
-            parse("logs/classic/"+basename+".tail",text_logs)
+        plan=[("system/processes.jsonl",linux_process)]
+        plan.extend((name,linux_socket) for name in ("network/proc-tcp.txt","network/proc-tcp6.txt","network/proc-udp.txt","network/proc-udp6.txt"))
+        plan.extend([("network/socket-owners.jsonl",socket_owners),("logs/classic/auth.log.tail",text_logs),("logs/classic/secure.tail",text_logs),("logs/journal.txt",text_logs)])
+        plan.extend(("logs/classic/"+basename+".tail",text_logs) for basename in ("syslog","messages","kern.log","audit_audit.log","cron","daemon.log","dpkg.log","yum.log","dnf.log","zypp_history","apk.log"))
+    remaining_sources=sum(name in evidence.manifest for name,_ in plan)
+    for name,parser in plan:
+        parse(name,parser)
     pids=collections.defaultdict(list)
     for ev in events:
         if ev["type"]=="process":

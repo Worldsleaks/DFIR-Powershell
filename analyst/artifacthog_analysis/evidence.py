@@ -6,6 +6,8 @@ import json
 import os
 import re
 import subprocess
+import tempfile
+from contextlib import contextmanager
 import stat
 import unicodedata
 import zipfile
@@ -14,6 +16,8 @@ from pathlib import Path, PurePosixPath
 MAX_MANIFEST = 16 * 1024**2
 MAX_MEMBER = 32 * 1024**2
 MAX_TOTAL = 128 * 1024**2
+MAX_STREAM_MEMBER = 512 * 1024**2
+MAX_STREAM_TOTAL = 2 * 1024**3
 MAX_FILES = 100000
 HEX = re.compile(r"[0-9a-fA-F]{64}\Z")
 
@@ -56,7 +60,8 @@ def open_regular(path, *, dir_fd=None, cap=None):
         os.close(fd)
         raise
 
-def read_directory_member(root, name, cap):
+@contextmanager
+def open_directory_member(root, name, cap):
     parts = PurePosixPath(name).parts
     if os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW"):
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -67,9 +72,10 @@ def read_directory_member(root, name, cap):
                 os.close(directory)
                 directory = child
             with open_regular(parts[-1], dir_fd=directory, cap=cap) as f:
-                return f.read(cap + 1)
+                yield f
         finally:
             os.close(directory)
+        return
     # Platforms without descriptor-relative no-follow support require a stable offline copy.
     path = root
     if is_link(path):
@@ -79,6 +85,10 @@ def read_directory_member(root, name, cap):
         if is_link(path):
             raise EvidenceIntegrityError("symlink or reparse member refused")
     with open_regular(path, cap=cap) as f:
+        yield f
+
+def read_directory_member(root, name, cap):
+    with open_directory_member(root, name, cap) as f:
         return f.read(cap + 1)
 
 def safe_name(name):
@@ -125,6 +135,7 @@ class Evidence:
         self.zip = None
         self.handle = None
         self.total = 0
+        self.stream_total = 0
         self.manifest = {}
         try:
             if self.path.is_file():
@@ -217,6 +228,39 @@ class Evidence:
             raise EvidenceIntegrityError("member changed after verification")
         self.total += len(data)
         return data
+
+    @contextmanager
+    def open_verified(self, name, cap=MAX_STREAM_MEMBER):
+        """Hash a bounded member into private temporary storage before exposing bytes.
+        The parsing budget is separate from the small metadata/read API.
+        """
+        if name not in self.manifest:
+            raise EvidenceIntegrityError("member not sealed")
+        size, digest = self.manifest[name]
+        if size > min(cap, MAX_STREAM_MEMBER, MAX_STREAM_TOTAL-self.stream_total):
+            raise AnalysisLimitError("streaming analysis byte budget exceeded")
+        with tempfile.SpooledTemporaryFile(max_size=4*1024**2, mode="w+b") as output:
+            try:
+                if self.zip is not None:
+                    item=self.members.get(name)
+                    if item is None or item.file_size!=size:
+                        raise EvidenceIntegrityError("archive member missing or size changed")
+                    source=self.zip.open(item)
+                else:
+                    source=open_directory_member(self.path,name,size)
+                h=hashlib.sha256(); remaining=size
+                with source as f:
+                    while remaining:
+                        block=f.read(min(1024**2,remaining))
+                        if not block: raise EvidenceIntegrityError("sealed member shortened")
+                        remaining-=len(block); h.update(block); output.write(block)
+                    if f.read(1) or h.hexdigest()!=digest:
+                        raise EvidenceIntegrityError("sealed member changed")
+            except (OSError,zipfile.BadZipFile,RuntimeError,EOFError) as exc:
+                raise EvidenceIntegrityError("could not reread sealed member") from exc
+            self.stream_total+=size
+            output.seek(0)
+            yield output
 
     def close(self):
         if self.zip is not None:

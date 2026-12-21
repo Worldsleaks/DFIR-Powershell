@@ -84,7 +84,7 @@ class CaseCatalog:
                 counts[state if state in KNOWN_OUTCOMES else "Other"]+=1
             return {"platform":e.info["platform"],"sealed_members":len(e.manifest),"outcomes":dict(counts),
                 "collection_status":e.meta.get("Status") if e.meta.get("Status") in ("Partial","CompletedWithRecordedOutcomes") else "Unknown",
-                "collection_limited":e.meta.get("Status")=="Partial" or bool(counts["Partial"] or counts["Failed"]),"evidence_sha256":e.info["input_sha256"],
+                "collection_limited":e.meta.get("Status")=="Partial" or bool(counts["Partial"] or counts["Failed"] or counts["Unavailable"]),"evidence_sha256":e.info["input_sha256"],
                 "external_digest_compared":bool(e.info.get("digest_compared")),"status_validated":e.info.get("status_validated") is True,
                 "limitation":"Collection outcomes are not evidence of absence of compromise."}
         return self._query(case_id,summary)

@@ -138,7 +138,7 @@ func openRegular(path string)(*os.File,error){
 	f:=os.NewFile(uintptr(fd),path)
 	st,err:=f.Stat()
 	if err!=nil { f.Close(); return nil,err }
-	if !st.Mode().IsRegular() { f.Close(); return nil,fmt.Errorf("not a regular file: %s",path) }
+	if !st.Mode().IsRegular() || !os.SameFile(initial,st) { f.Close(); return nil,fmt.Errorf("not a stable regular file: %s",path) }
 	return f,nil
 }
 
@@ -184,6 +184,7 @@ func (c *collector) tail(name,source string){
 		// A truncation during acquisition, however, makes completeness uncertain.
 		if after.Size()<before.Size() { return joinDetail(detail,"source shrank during read"),errIncomplete }
 		if !after.ModTime().Equal(before.ModTime()) { detail=joinDetail(detail,"source modified during live acquisition") }
+        if start>0 { return joinDetail(detail,"earlier bytes excluded; first line may be incomplete"),errIncomplete }
 		return detail,nil
 	})
 }

@@ -37,7 +37,7 @@ ArtifactHog remains a standalone script. In a Defender for Endpoint Live Respons
 
 | Profile | Total / per-artifact target | Collection duration | Event-log lookback |
 |---|---:|---:|---:|
-| Quick | 64 / 16 MiB | 120 s | EVTX skipped |
+| Quick | 64 / 16 MiB | 120 s | 12 h (bounded) |
 | Standard | 512 / 128 MiB | 600 s | 48 h |
 | Deep | 2048 / 512 MiB | 1800 s | 168 h |
 

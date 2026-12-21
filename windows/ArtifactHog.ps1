@@ -255,7 +255,7 @@ function New-ArtifactHogCatalog {
     $artifacts = @(foreach ($row in $Records) {
         $extension = [IO.Path]::GetExtension($row.Path).ToLowerInvariant()
         $format = switch ($extension) {
-            '.json' {'json'}; '.jsonl' {'jsonl'}; '.csv' {'csv'}
+            '.json' {'json'}; '.jsonl' {'jsonl'}; '.csv' {'csv'}; '.tsv' {'tsv'}
             '.txt' {'text'}; '.tail' {'text'}; '.log' {'text'}
             '.evtx' {'evtx'}; default {'binary-or-unknown'}
         }
@@ -362,7 +362,6 @@ function Invoke-ArtifactHogCollection {
     )
     $ErrorActionPreference = 'Stop'
     if (-not $Policy) { $Policy=New-ArtifactHogPolicy }
-    if ($Policy.Profile -eq 'Quick') { $NoEventLogs=$true }
     if ($env:OS -ne 'Windows_NT') { throw 'ArtifactHog requires Windows.' }
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -423,11 +422,11 @@ function Invoke-ArtifactHogCollection {
         param($dest)
         Save-ArtifactHogCsv $dest { Get-ArtifactHogInstalledSoftware }
     }))
-    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Recently Installed Software.csv' -Source 'Application / MsiInstaller 1033 (last 30 days)' -RequiresCommand Get-WinEvent -Action {
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Recently Installed Software.csv' -Source 'Application / MsiInstaller 1033 (profile window)' -SkipReason $(if ($NoEventLogs) { 'Disabled by operator' } else { '' }) -RequiresCommand Get-WinEvent -Action {
         param($dest)
         Save-ArtifactHogCsv $dest {
             try {
-                Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName='MsiInstaller'; Id=1033; StartTime=(Get-Date).AddDays(-30) } -ErrorAction Stop |
+                Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName='MsiInstaller'; Id=1033; StartTime=(Get-Date).AddHours(-$Policy.Hours) } -ErrorAction Stop |
                     Select-Object @{Name='TimeCreatedUtc'; Expression={$_.TimeCreated.ToUniversalTime().ToString('o')}}, Id, RecordId, ProviderName, Message
             } catch {
                 if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }

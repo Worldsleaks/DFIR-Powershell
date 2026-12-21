@@ -29,7 +29,7 @@ class HotfixTests(unittest.TestCase):
             t=timeline.build_timeline(e)
         self.assertTrue(t["analysis_limited"])
         self.assertEqual(len(t["events"]),3)
-        self.assertNotIn("system/processes.jsonl",t["coverage"])
+        self.assertEqual(t["coverage"]["system/processes.jsonl"]["status"],"not_parsed")
         self.assertEqual(t["coverage"]["System Information/Active Connections.csv"]["status"],"limited")
 
     def test_duplicate_header_reports_limit(self):

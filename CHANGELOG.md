@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.16.3 — forensic reliability
+
+- Verified, disk-spooled streaming for timeline and individual copies (512 MiB/member, 2 GiB cumulative), retaining small-read limits elsewhere.
+- Source-fair event quotas; Security channel priority; no silent unavailable-source coverage.
+- TSV classification, with legacy sealed catalog compatibility.
+- Quick keeps recent logs; Windows MSI query honors event scope; Linux bounded tails disclose partial acquisition and file identity checks.
+
+
 ## 3.16.2 (independent collection and desktop workflow)
 
 - Add sealed per-file artifact catalogs and collection-only aliases on Linux and Windows.
