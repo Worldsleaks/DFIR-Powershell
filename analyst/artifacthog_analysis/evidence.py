@@ -78,7 +78,9 @@ class Evidence:
             if self.path.is_file():
                 if self.path.stat().st_size > 64*1024**3:
                     raise ValueError("archive exceeds input limit")
-                self.handle = self.path.open("rb")
+                # Unbuffered so seek offsets remain valid when the verified
+                # descriptor is passed directly to a native age subprocess.
+                self.handle = self.path.open("rb", buffering=0)
                 if hashlib.file_digest(self.handle, "sha256").hexdigest() != self.info["input_sha256"].lower():
                     raise ValueError("archive changed after verification")
                 self.handle.seek(0)
@@ -97,6 +99,7 @@ class Evidence:
             elif not self.path.is_dir():
                 raise ValueError("evidence must be a ZIP or directory")
             manifest = self._read("manifest.sha256.csv", MAX_MANIFEST)
+            self.manifest_bytes = manifest
             self.manifest_digest = hashlib.sha256(manifest).hexdigest()
             if self.zip is None and self.manifest_digest != self.info["input_sha256"].lower():
                 raise ValueError("manifest changed after verification")

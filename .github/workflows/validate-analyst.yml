@@ -29,10 +29,26 @@ jobs:
       - name: Build trusted verifier
         working-directory: verify
         run: go build -trimpath -o ../analyst/verify-test.exe .
-      - name: Install pinned optional MCP SDK
+      - name: Install pinned analysis dependencies and MCP SDK
         working-directory: analyst
-        run: python -m pip install -r requirements-mcp.txt
-      - name: Test timeline, reporting and MCP against actual verifier
+        run: python -m pip install -r requirements-mcp.txt -r requirements-analysis.txt
+      - name: Install native age for isolated encryption test
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          echo "ARTIFACTHOG_AGE_REQUIRED=1" >> "$GITHUB_ENV"
+      - name: Create a synthetic Windows event log fixture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          eventcreate /T INFORMATION /ID 731 /L APPLICATION /SO ArtifactHogSynthetic /D "Synthetic ArtifactHog CI record"
+          if ($LASTEXITCODE -ne 0) { throw "Synthetic event creation failed" }
+          $fixture = Join-Path $env:RUNNER_TEMP 'artifacthog-synthetic.evtx'
+          wevtutil epl Application $fixture "/q:*[System[Provider[@Name='ArtifactHogSynthetic'] and (EventID=731)]]" /ow:false
+          if ($LASTEXITCODE -ne 0) { throw "Synthetic event export failed" }
+          "ARTIFACTHOG_EVTX_FIXTURE=$fixture" >> $env:GITHUB_ENV
+      - name: Test timeline, reporting and advanced workflows against actual verifier
         working-directory: analyst
         env:
           ARTIFACTHOG_MCP_REQUIRED: '1'

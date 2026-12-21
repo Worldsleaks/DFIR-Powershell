@@ -36,7 +36,12 @@ func collectAll(c *collector) {
 	}{
 		c.file(f.name,f.path)
 	}
-	if commandPath("ss")!="" {
+	if c.cfg.SocketOwners {
+        c.capture("network/socket-owners.jsonl","/proc/<pid>/fd socket links (current net namespace)",func(w io.Writer)(string,error){
+            return collectSocketOwners(c.ctx,"/proc",w,c.cfg.MaxProcesses,100000)
+        })
+    }else{c.skip("network/socket-owners.jsonl","/proc/<pid>/fd","Skipped","socket ownership opt-in not enabled")}
+    if commandPath("ss")!="" {
 		c.command("network/sockets.txt","ss","-n","-a","-t","-u","-p")
 	} else if commandPath("netstat")!="" {
 		c.command("network/sockets.txt","netstat","-antup")

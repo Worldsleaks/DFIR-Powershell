@@ -1,6 +1,6 @@
 # ArtifactHog Linux — live-triage collector
 
-Version: **2.4.0-rc.1** (release candidate)
+Version: **2.5.0-rc.1** (release candidate)
 
 ArtifactHog Linux is a standalone, locally executed ELF collector for authorized enterprise Linux incident response. It uses Go's standard library and static builds (CGO disabled); no Go runtime, Python, Bash, package installation or agent is needed on the target. Optional native commands provide richer evidence when present.
 
@@ -135,3 +135,14 @@ Unit tests use synthetic files for status, size caps, secure permissions, overwr
 On a compromised endpoint the kernel, system tools, logs and metadata may be misleading. Use an externally verified copy of ArtifactHog and approved offline forensic tools for corroboration; do not treat a successful exit as proof of absence of compromise.
 
 See [acquisition profiles and resource controls](../profiles/README.md).
+
+
+### Socket ownership (opt-in)
+
+Add `--include-socket-owners` to an authorized acquisition to record bounded
+PID/socket inode/start tick/network namespace associations, not descriptor
+contents or unrelated FD targets. The collector does not enter other namespaces.
+Limits: configured PID cap, 100,000 inspected descriptors globally, 4,096 per PID;
+unavailable or changed processes and reached caps are reported as partial.
+PID/inode reuse and non-atomic capture prevent definitive attribution. The
+analyst independently correlates matching namespace/inode and PID/start ticks.

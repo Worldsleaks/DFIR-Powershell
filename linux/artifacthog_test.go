@@ -130,3 +130,23 @@ func TestProfilesAndCancellation(t *testing.T) {
 	c.capture("never.txt","fixture",func(w io.Writer)(string,error){t.Fatal("collector ran after cancellation");return "",nil})
 	if len(c.results)!=1||c.results[0].Status!="Partial"{t.Fatal(c.results)}
 }
+
+func TestSocketOwnerFixture(t *testing.T){
+    root:=t.TempDir()
+    for _,p:=range []string{"self/ns","12/ns","12/fd","13/ns","13/fd"}{
+        if err:=os.MkdirAll(filepath.Join(root,p),0700);err!=nil{t.Fatal(err)}
+    }
+    for _,row:=range [][2]string{{"self/ns/net","net:[123]"},{"12/ns/net","net:[123]"},{"13/ns/net","net:[456]"},{"12/fd/0","socket:[987]"},{"12/fd/1","socket:[987]"},{"12/fd/2","/private/path"},{"13/fd/0","socket:[999]"}}{
+        if err:=os.Symlink(row[1],filepath.Join(root,row[0]));err!=nil{t.Fatal(err)}
+    }
+    // stat field 3 plus fields 4..21, then field 22 (starttime).
+    mustWrite(t,filepath.Join(root,"12/stat"),"12 (synthetic name) S "+strings.Repeat("0 ",18)+"42 0")
+    var out bytes.Buffer
+    _,err:=collectSocketOwners(context.Background(),root,&out,10,100)
+    if err!=nil{t.Fatal(err)}
+    var row socketOwner
+    if err:=json.Unmarshal(out.Bytes(),&row);err!=nil{t.Fatal(err)}
+    if row.PID!=12||row.Inode!="987"||row.StartTicks!="42"||row.Namespace!="net:[123]"{t.Fatalf("bad row: %+v",row)}
+    if strings.Contains(out.String(),"/private/path")||strings.Contains(out.String(),"999"){t.Fatal("unrelated fd metadata emitted")}
+    if _,err:=collectSocketOwners(context.Background(),root,io.Discard,10,1);!errors.Is(err,errIncomplete){t.Fatal("FD cap not applied")}
+}

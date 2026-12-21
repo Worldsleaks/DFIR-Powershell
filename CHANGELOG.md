@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.7.0-rc.1 (integrated source candidate)
+
+- 3.1: Bounded native EVTX decoder with allowlisted fields and source record provenance.
+- 3.2: Linux 2.5.0-rc.1 opt-in socket owner snapshots and namespace/inode/PID/start-tick candidate links.
+- 3.3: Local Sigma subset with explicit unsupported-rule outcomes.
+- 3.4: Offline MISP IP indicator enrichment; no live API requests.
+- 3.5: Host-confirmed acquisition comparison of manifest and normalized snapshots.
+- 3.6: Native age encrypted ZIPs and detached Ed25519 manifest signatures.
+- 3.7: Timesketch CSV/JSONL and ECS-compatible NDJSON subset plus coverage/checksums.
+- Expanded synthetic CI tests and analyst packaging.
+
 ## 3.0.0-rc.2 (source candidate)
 
 - Fail closed on evidence reread/hash failures; validate v1 status rows against metadata counts and sealed sizes in Verify 2.2.0-rc.3.

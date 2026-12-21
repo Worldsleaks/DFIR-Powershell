@@ -14,7 +14,7 @@ from artifacthog_analysis.timeline import build_timeline, timestamp, proc_endpoi
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
-def fixture(root, platform="Windows", extra=None, architecture=None):
+def fixture(root, platform="Windows", extra=None, architecture=None, meta_extra=None):
     root.mkdir()
     meta={"EvidenceSchemaVersion":"1.0.0","Platform":platform,"Version":"2.4.0-rc.1","CaseId":"SYNTHETIC",
           "ComputerName":"test","Elevated":False,"StartedUtc":"2026-01-01T10:00:00Z",
@@ -29,6 +29,7 @@ def fixture(root, platform="Windows", extra=None, architecture=None):
                         "logs/journal.txt":b"2026-01-01T10:00:00+0000 synthetic SECRET_DO_NOT_EXPORT\nDec 31 00:01:00 no year\n"})
     if extra:records.update(extra)
     if architecture:meta["Architecture"]=architecture
+    if meta_extra:meta.update(meta_extra)
     count=len(records)-2
     meta["Outcomes"]=[{"Name":"Collected","Count":count}] if platform=="Windows" else {"Collected":count}
     records["acquisition.json"]=json.dumps(meta).encode()
