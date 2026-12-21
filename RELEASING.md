@@ -1,6 +1,6 @@
 # Release candidates
 
-ArtifactHog publishes suite release candidates independently of collector versions. The current source candidate is **v3.11.0-rc.2** (Windows 2.4.0-rc.2, Linux 2.5.0-rc.1, Verify 2.2.0-rc.3 and Analyst 3.11.0-rc.2).
+ArtifactHog publishes suite release candidates independently of collector versions. The current source candidate is **v3.16.0-rc.1** (Windows 2.4.0-rc.2, Linux 2.5.0-rc.1, Verify 2.2.0-rc.3 and Analyst 3.16.0-rc.1).
 
 The [release workflow](.github/workflows/release.yml) is manually dispatched on `main` with the release-candidate tag matching the root VERSION file. Pull requests changing product code, VERSION, workflows or packaging scripts run the same validation and assembly without publication. All four reusable validation workflows must succeed before packaging. The publisher refuses existing tags, checks distribution hashes, obtains GitHub build provenance, uploads to a draft and only then publishes as prerelease (never latest). A failed upload may leave a draft for maintainer inspection; do not overwrite existing release assets. No acquired evidence is uploaded.
 

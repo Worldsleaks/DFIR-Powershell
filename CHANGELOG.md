@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.16.0-rc.1 (integrated 3.10, 3.12, 3.13 and 3.16 source candidate)
+
+- Add a standard-library SQLite case index with transactional verified acquisition import, unique manifest/archive digest enforcement, host labels, indexed UTC event paging, local IP/SHA-256 IOC registration and append-only application review history.
+- Add bounded cross-host shared-IP observations with true roles, explicit source/observation timestamps and configurable UTC windows; cross-host links for operator-registered persistence-file hashes.
+- Add eleven local evidence-linked persistence/anomaly candidate rules covering Windows service/task events and metadata, audit log clearing, failed logon bursts, temporary image locations and Linux persistence metadata.
+- Add executive and technical offline HTML, technical JSON and findings/correlation/IOC/review CSV exports with final checksum inventory.
+- Package a complete English case workflow guide; preserve existing single-acquisition commands and redacted read-only MCP scope.
+- Add fourteen synthetic/native verifier regression tests; no new runtime dependency or collector/Verify version bump. GUI (3.14) and Microsoft integrations (3.15) remain pending.
+
 ## 3.11.0-rc.2 (forensic reliability and documentation)
 
 - Harden regular-file reads, POSIX descriptor-relative directory traversal, strict metadata JSON and ZIP/manifest membership consistency.
