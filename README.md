@@ -17,9 +17,9 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-**3.35.0 — Forensic Governance.** Signed custody checkpoints, independent role-bound trust, two-party transfer, restricted minimized AI share with separate private provenance and exact source citation resolution. [Governance operator guide](analyst/GOVERNANCE_GUIDE.md). Stable publication requires native CI and release gates.
+**3.35.0 stable — Forensic Governance.** Signed custody checkpoints, independent role-bound trust, two-party transfer, restricted minimized AI share with separate private provenance and exact source citation resolution. [Governance operator guide](analyst/GOVERNANCE_GUIDE.md). All 22 validation and publication jobs passed, with 21 uploaded assets.
 
-**3.34.0 stable — Advanced ChronoForge Integration.** verified acquisition and chunk lineage, occurrence-only ChronoForge import, standalone contextual records, and exact citation round trip. [ChronoForge operator guide](analyst/CHRONOFORGE_GUIDE.md). All 22 validation and publication jobs passed, with 21 uploaded assets.
+**3.34.0 — previous stable — Advanced ChronoForge Integration.** Verified acquisition and chunk lineage, occurrence-only ChronoForge import, standalone contextual records, and exact citation round trip. [ChronoForge operator guide](analyst/CHRONOFORGE_GUIDE.md). All 22 validation and publication jobs passed, with 21 uploaded assets.
 
 **3.33.0 — previous stable — Multi-Host Forensic Investigation.** Verified enterprise bundle lineage, per-acquisition adaptive review, clock-separated event references and conservative peer IP/content-hash candidates. All 22 release validation and publication jobs passed, with 21 uploaded assets. [Multi-host guide](analyst/MULTIHOST_GUIDE.md).
 
@@ -48,20 +48,20 @@ or other approved AI workflows. No automatic transfer or external AI dependency.
 [![Stable release](https://img.shields.io/github/v/release/Worldsleaks/ArtifactHog)](https://github.com/Worldsleaks/ArtifactHog/releases/latest)
 [![Native desktop CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml)
 
-**[3.34.0 stable](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.34.0)** separates endpoint collection, headless AI-ready export and optional desktop investigation. The release completed all 22 validation and publication jobs. See [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest). Stable suite status is not enterprise certification. Collector and verifier component versions remain independently tracked.
+**[3.35.0 stable](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.35.0)** separates endpoint collection, headless AI-ready export and optional desktop investigation. The release completed all 22 validation and publication jobs. See [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest). Stable suite status is not enterprise certification. Collector and verifier component versions remain independently tracked.
 
 | Standalone desktop download | Requirements |
 |---|---|
-| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.34.0/artifacthog-desktop-windows-amd64.exe) | Graphical session for UI; headless AI export supported; separate trusted Verify executable |
-| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.34.0/artifacthog-desktop-linux-amd64) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
+| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.35.0/artifacthog-desktop-windows-amd64.exe) | Graphical session for UI; headless AI export supported; separate trusted Verify executable |
+| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.35.0/artifacthog-desktop-linux-amd64) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
 
-No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md), [Windows validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.34.0/validation-windows-amd64.json) and [Linux validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.34.0/validation-linux-amd64.json).
+No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md), [Windows validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.35.0/validation-windows-amd64.json) and [Linux validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.35.0/validation-linux-amd64.json).
 
 ## Choose your workflow
 
 | Collection only (endpoint) | Optional Analyst desktop (workstation) |
 |---|---|
-| [Windows collector (PowerShell 5.1/7)](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.34.0/ArtifactHog.ps1); [Linux x64 collector](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.34.0/artifacthog-linux-amd64), additional CPU architectures in Releases | Windows x64 or Linux x64 standalone graphical application |
+| [Windows collector (PowerShell 5.1/7)](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.35.0/ArtifactHog.ps1); [Linux x64 collector](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.35.0/artifacthog-linux-amd64), additional CPU architectures in Releases | Windows x64 or Linux x64 standalone graphical application |
 | No desktop, Python, sign-in or network service required | Open one verified extraction, or build a local multi-host investigation |
 | `-ArtifactsOnly` / `--artifacts-only` produces a sealed individual-file directory without ZIP | Artifact browser, per-file review copy + provenance, findings, timeline, correlation, bilingual reports |
 | SHA-256 catalog, acquisition outcomes, sealed collection summary, JSON/JSONL/CSV/text and native formats | Separate trusted Verify executable required for verified imports |
