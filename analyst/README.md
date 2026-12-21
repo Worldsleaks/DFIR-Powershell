@@ -1,4 +1,4 @@
-# ArtifactHog Analyst — 3.16.0-rc.2
+# ArtifactHog Analyst — 3.16.0
 
 Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
 
@@ -7,7 +7,7 @@ and the [desktop and bilingual reporting guide](GUI_GUIDE.md) (milestone 3.14),
 and the [multi-host case management guide](CASE_GUIDE.md) for SQLite ingestion,
 cross-host correlation, built-in persistence/anomaly candidate rules, analyst
 review history and executive/technical reporting (3.10, 3.12, 3.13, 3.16).
-In rc.2, analysis commands return exit status 2 when the verified collection is
+Analysis commands return exit status 2 when the verified collection is
 partial or the parser reports limits; check the resulting file, warnings and
 `collection_limited` separately from `analysis_limited`. Skipped and unavailable
 artifacts still require operator review. Missing Sigma fields propagate unknown
@@ -16,6 +16,8 @@ reported. Per-rule evaluation counters disclose unknown and eligible events.
 GTI can return `reputation_unavailable`; malformed SecOps payloads and incomplete
 HTTP responses are limited outcomes, not negative results. Offline MISP output
 records the SHA-256 of the supplied export.
+
+See [Microsoft Sentinel and Defender XDR](MICROSOFT_GUIDE.md) and the [synthetic validation campaign](VALIDATION.md). Native Windows and Linux x64 desktop downloads bundle Python/Tk and the parser; use the separate trusted Verify binary.
 
 From this directory:
 

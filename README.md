@@ -17,7 +17,21 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-The current source suite candidate is **3.16.0-rc.2** (see [changelog](CHANGELOG.md)); check GitHub Releases for published assets. The suite release-candidate pipeline prepares permanent downloadable packages after all collector, verifier and analyst validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
+**3.16.0** is the first stable suite release line, subject to successful release CI. Download the validated assets from [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases). Collector and independent verifier component versions remain their own release candidates. The suite release gate requires collector/verifier/analyst checks, native Windows/Linux standalone desktop builds, synthetic forensic campaigns, SHA-256 inventories and GitHub build provenance. A stable suite is not enterprise certification; review component limitations and staging requirements.
+
+| Standalone desktop download | Requirements |
+|---|---|
+| `artifacthog-desktop-windows-amd64.exe` | Windows x64 graphical session, separate trusted Verify executable |
+| `artifacthog-desktop-linux-amd64` | Linux x64 (Ubuntu 22.04 build baseline, glibc >= 2.35), graphical session, separate trusted Verify executable |
+
+No installed Python/Tk required for standalone desktop builds. On Linux, run `chmod +x artifacthog-desktop-linux-amd64` after verifying checksums; native OS graphical libraries and a usable executable temporary directory are still required. Other platforms can use the Python source distribution. See [release instructions](RELEASING.md) and [forensic validation campaign](analyst/VALIDATION.md).
+
+## 3.15 — Microsoft Sentinel and Defender XDR
+
+- Bounded read-only KQL pivots using official Azure Monitor Logs workspace and Microsoft Graph Security advanced hunting APIs.
+- Sentinel CommonSecurityLog and SigninLogs IP searches; Defender DeviceNetworkEvents IP and DeviceFileEvents/DeviceProcessEvents SHA-256 searches.
+- Explicit authorization/indicator approval, fixed tables, UTC window and row caps, response SHA-256 and exact result revalidation. No raw evidence transfer, arbitrary KQL or automated response actions.
+- [Microsoft integration guide](analyst/MICROSOFT_GUIDE.md). Mocked API contracts only; live tenant validation remains pending.
 
 ## User documentation
 
@@ -26,7 +40,7 @@ acquisition profiles, independent verification, reporting, advanced offline
 analysis, SOC integrations, MCP, troubleshooting and enterprise lab validation.
 See also the [multi-host case management and reporting guide](analyst/CASE_GUIDE.md) and [desktop and bilingual reporting guide](analyst/GUI_GUIDE.md).
 
-## 3.16.0-rc.2 — desktop workspace and bilingual reports
+## Desktop workspace and bilingual reports (3.14)
 
 - **3.14:** optional local Python/Tk desktop for verified SQLite case creation
   and ingestion, paginated timeline search, finding reviews, local IOC
@@ -45,7 +59,7 @@ python -m artifacthog_analysis.casework report --db /analysis/IR-001.sqlite --la
 
 See the [desktop and bilingual reporting guide](analyst/GUI_GUIDE.md).
 Tk is optional; headless systems can use the existing CLI.
-The native graphical smoke test runs in a Linux virtual display; manual
+Native automated graphical campaigns run on Windows and Linux; manual
 workstation validation remains pending.
 
 ## 3.16.0-rc.1 — local case investigations
@@ -67,7 +81,7 @@ Run from the analyst distribution. The database is a sensitive local derived
 index, not original evidence; host labels are analyst assigned, not
 authenticated identities. Candidate findings and shared indicators require
 review, not automatic incident attribution. See [case workflow and
-limitations](analyst/CASE_GUIDE.md). Milestone 3.14 is now delivered in rc.2; 3.15 (Microsoft connectors) remains pending. Collector and verifier versions remain unchanged.
+limitations](analyst/CASE_GUIDE.md). Milestones 3.14 and 3.15 are delivered in 3.16.0. Collector and verifier versions remain unchanged.
 
 ## 3.11.0-rc.2 — forensic reliability hotfix
 
@@ -166,7 +180,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.16.0-rc.2) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.16.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst

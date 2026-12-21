@@ -51,3 +51,7 @@ Include affected version/commit, operating system, a minimal synthetic reproduct
   never to canonical source fields, arbitrary evidence text or analyst notes.
   Bilingual output is complete only after both child inventories and the root
   checksum inventory have been written and verified.
+
+### Microsoft and standalone desktop scope
+
+Microsoft Sentinel and Defender integrations require explicit network/indicator consent, protected environment tokens and approved tenant/table access. Only fixed read-only KQL is supported. No remote response is proof of compromise. Native one-file desktop packages are not Authenticode-signed; validate GitHub provenance and checksums, use a protected normal-user workstation, and verify acquired evidence independently. Synthetic campaigns do not establish production certification.

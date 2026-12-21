@@ -1,0 +1,2 @@
+# Build-time only, install in a clean CI environment.
+pyinstaller==6.22.3

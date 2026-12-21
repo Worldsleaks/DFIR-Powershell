@@ -1,0 +1,84 @@
+name: ArtifactHog native desktop and forensic campaign
+on:
+  workflow_call:
+  pull_request:
+    paths: ['analyst/**', 'verify/**', 'scripts/package-desktop.py', '.github/workflows/validate-desktop.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-amd64
+            suffix: ''
+          - os: windows-2022
+            target: windows-amd64
+            suffix: '.exe'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
+      SUFFIX: ${{ matrix.suffix }}
+      PYTHONPATH: ${{ github.workspace }}/analyst
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Install Linux graphical test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth tk8.6 libtk8.6 python3-tk
+      - name: Build independent native verifier
+        working-directory: verify
+        env:
+          CGO_ENABLED: '0'
+        run: go build -trimpath -o ../analyst/verify-test.exe .
+      - name: Create native synthetic EVTX fixture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          eventcreate /T INFORMATION /ID 731 /L APPLICATION /SO ArtifactHogSynthetic /D "Synthetic ArtifactHog desktop CI record"
+          if ($LASTEXITCODE -ne 0) { throw "Synthetic event creation failed" }
+          $fixture = Join-Path $env:RUNNER_TEMP 'artifacthog-desktop-synthetic.evtx'
+          wevtutil epl Application $fixture "/q:*[System[Provider[@Name='ArtifactHogSynthetic'] and (EventID=731)]]" /ow:false
+          if ($LASTEXITCODE -ne 0) { throw "Synthetic event export failed" }
+          "ARTIFACTHOG_EVTX_FIXTURE=$fixture" >> $env:GITHUB_ENV
+      - name: Install desktop build inputs
+        run: python -m pip install -r analyst/requirements-analysis.txt -r analyst/requirements-desktop.txt
+      - name: Freeze desktop executable and EVTX worker
+        shell: bash
+        run: |
+          python -m PyInstaller --clean --noconfirm --onefile --console --noupx --name "artifacthog-desktop-$TARGET" --paths analyst --collect-submodules Evtx analyst/desktop_entry.py
+          test -f "dist/artifacthog-desktop-$TARGET$SUFFIX"
+          "dist/artifacthog-desktop-$TARGET$SUFFIX" --version
+      - name: Native end-to-end forensic campaign (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          xvfb-run -a python analyst/tests/forensic_campaign.py --verifier analyst/verify-test.exe --desktop "dist/artifacthog-desktop-$TARGET$SUFFIX" --output validation.json
+      - name: Native end-to-end forensic campaign (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          python analyst/tests/forensic_campaign.py --verifier analyst/verify-test.exe --desktop "dist/artifacthog-desktop-$TARGET$SUFFIX" --evtx-fixture "$ARTIFACTHOG_EVTX_FIXTURE" --output validation.json
+      - name: Check and inventory standalone executable and validation results
+        shell: bash
+        run: |
+          python scripts/package-desktop.py --target "$TARGET" --binary "dist/artifacthog-desktop-$TARGET$SUFFIX" --validation validation.json --output desktop-dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: artifacthog-desktop-${{ matrix.target }}
+          path: desktop-dist/
+          if-no-files-found: error
+          retention-days: 90

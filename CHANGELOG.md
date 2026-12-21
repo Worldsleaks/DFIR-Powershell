@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.16.0 (stable suite release line)
+
+- Complete 3.15: opt-in Microsoft Sentinel Logs and Microsoft Graph Defender XDR advanced hunting fixed IP/SHA-256 pivots with exact matching, UTC bounds, response hashes and explicit partial/failure results. No live tenant tests.
+- Build standalone Windows/Linux x64 desktop executables including Python/Tk and EVTX worker; no installed Python required, separate independent verifier remains mandatory.
+- Gate release on native synthetic forensic campaigns, negative control, integrity rejection, case correlation, bilingual report checksum validation and native desktop import/GUI/export. Publish campaign results and resolved desktop build dependency metadata.
+- Preserve independent component RC versions; stable suite does not certify enterprise deployment.
+
 ## 3.16.0-rc.2 (3.14 desktop workspace and bilingual reports)
 
 - Add English, Spanish and bilingual variants for individual-acquisition and case-level reports; translate presentation, rule titles, recommendations and known generated warnings while preserving canonical fields, analyst notes and provenance.
