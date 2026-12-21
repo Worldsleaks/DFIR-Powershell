@@ -1,6 +1,6 @@
 # Validated suite releases
 
-The current source suite is **v3.18.0** (Windows 2.4.0-rc.4, Linux 2.5.0-rc.3, Verify 2.2.0-rc.3, Analyst 3.18.0). The previous validated release remains v3.16.2 until native gates pass. Component release candidates preserve independent validation scope.
+The current validated stable suite is **v3.18.0** (Windows 2.4.0-rc.4, Linux 2.5.0-rc.3, Verify 2.2.0-rc.3, Analyst 3.18.0). The 3.18.0 release completed all 22 validation/publication jobs. Component release candidates preserve independent validation scope.
 
 The [release workflow](.github/workflows/release.yml) validates pull requests without publication. A VERSION change on main triggers the same gate and publishes a release only after successful native collector, verifier, analyst and desktop/campaign jobs. A maintainer can also dispatch the workflow on main with the exact VERSION tag. The publisher refuses existing tags, checks distribution hashes, obtains GitHub build provenance, uploads to a draft and only then publishes (latest for a stable version, prerelease for RC). A failed upload may leave a draft for maintainer inspection; do not overwrite existing release assets. No acquired evidence is uploaded.
 
