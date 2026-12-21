@@ -116,8 +116,8 @@ try {
     Assert-ArtifactHogTest ($over.Status -eq 'Partial' -and $budget.StopReason -and (Test-Path -LiteralPath (Join-Path $two 'big.txt'))) 'Oversized evidence must be retained and stop later collectors.'
     $groups=@(Get-ArtifactHogIncidentGroups -Incident Cryptomining)
     Assert-ArtifactHogTest (('filesystem' -in $groups) -and ('execution' -in $groups)) 'Mining incident groups missing.'
-    foreach($profile in @('Lateral-Movement','Data-Exfiltration','Insider-Threat')) {
-        $groups=@(Get-ArtifactHogIncidentGroups -Incident $profile)
+    foreach($incidentPreset in @('Lateral-Movement','Data-Exfiltration','Insider-Threat')) {
+        $groups=@(Get-ArtifactHogIncidentGroups -Incident $incidentPreset)
         Assert-ArtifactHogTest (('filesystem' -in $groups) -and ('sessions' -in $groups) -and ('web' -notin $groups)) 'Adaptive incident groups incorrect.'
     }
     $invalid=$false
