@@ -21,7 +21,7 @@ on:
       tag:
         description: 'Suite tag matching VERSION (vX.Y.Z or vX.Y.Z-rc.N)'
         required: true
-        default: 'v3.34.0'
+        default: 'v3.35.0'
         type: string
 permissions:
   contents: read
@@ -130,5 +130,5 @@ jobs:
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --draft "${draft_flags[@]}" \
             --title "ArtifactHog $TAG" \
-            --notes "Validated suite build: Windows and Linux collectors (component RCs), independent verifier, standalone Windows/Linux x64 desktop, analyst source, bilingual reports read-only Microsoft pivots, bounded Linux authentication/proc and application metadata, native REGF readers, Windows-host ESENT/XPRESS and typed additional-evidence review. Includes clock-safe ChronoForge handoff and citation round trip, multi-host acquisition lineage, per-acquisition adaptive review plans and source-clock peer/hash inventory candidates, native synthetic forensic campaign results, SHA-256 inventories, scoped CycloneDX SBOM, desktop build inputs and GitHub build provenance. No live tenant or enterprise certification. Use only on authorized systems."
+            --notes "Validated suite build: Windows and Linux collectors (component RCs), independent verifier, standalone Windows/Linux x64 desktop, analyst source, bilingual reports read-only Microsoft pivots, bounded Linux authentication/proc and application metadata, native REGF readers, Windows-host ESENT/XPRESS and typed additional-evidence review. Includes signed custody checkpoints, minimized AI sharing with separate local provenance and verified GOV citation return, clock-safe ChronoForge handoff and citation round trip, multi-host acquisition lineage, per-acquisition adaptive review plans and source-clock peer/hash inventory candidates, native synthetic forensic campaign results, SHA-256 inventories, scoped CycloneDX SBOM, desktop build inputs and GitHub build provenance. No live tenant or enterprise certification. Use only on authorized systems."
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "${release_flags[@]}"

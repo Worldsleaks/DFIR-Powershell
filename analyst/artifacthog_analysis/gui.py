@@ -14,6 +14,7 @@ from .chronoforge_bridge import handoff, review as chronoforge_review
 from .ai_review import prepare
 from .adaptive_ir import plan as adaptive_plan, SCENARIOS
 from .multihost import investigate
+from .governance import prepare_share, verify_ledger, resolve_citations, POLICIES
 from .native_windows import inspect as inspect_native, KINDS
 
 try:
@@ -320,6 +321,10 @@ class Desktop:
         self.button(page,"Review ChronoForge citations…",self.chronoforge_review_workflow,requires_case=False).pack(anchor="w",pady=8)
         self.button(page,"Adaptive IR plan…",self.adaptive_workflow,requires_case=False).pack(anchor="w",pady=8)
         self.button(page,"Multi-host investigation…",self.multihost_workflow,requires_case=False).pack(anchor="w",pady=8)
+        gov=ttk.Frame(page);gov.pack(anchor="w",pady=8)
+        self.button(gov,"Minimized AI share…",self.governed_share_workflow,requires_case=False).pack(side="left",padx=(0,8))
+        self.button(gov,"Verify custody…",self.custody_workflow,requires_case=False).pack(side="left",padx=(0,8))
+        self.button(gov,"Resolve GOV citations…",self.governed_review_workflow,requires_case=False).pack(side="left")
         ttk.Label(page,text="Open the HTML files manually from the output directory. Review data-handling rules before sharing; verify SHA256SUMS.",wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=10)
 
     def artifacts_tab(self,page):
@@ -598,6 +603,56 @@ class Desktop:
         def done(result):
             self.report_path=path;self.report_label.set(path+"\nBound citations: "+str(len(result["citations"]))+" • Review required")
         self.run("Checking case and bridge lineage…",lambda:chronoforge_review(bridge,data["digest"],case,data["case_digest"],data["request"],path),done)
+
+    def governed_share_workflow(self):
+        source=filedialog.askdirectory(parent=self.root,title="Select verified pseudonymized AI-ready export or enterprise bundle",mustexist=True)
+        if not source:return
+        dialog=Dialog(self.root,"Minimized AI share — restricted review",[
+            ("digest","Recorded SHA256SUMS digest","","text"),
+            ("policy","Disclosure policy","minimal",POLICIES)],
+            notice="The share is NOT approved for disclosure. Keep the separately sealed private mapping local. Minimal uses hourly time buckets; technical retains more typed context.")
+        if not dialog.result or not dialog.result["digest"]:return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW directory for the share candidate",initialfile="governed-share")
+        if not path:return
+        private=filedialog.asksaveasfilename(parent=self.root,title="Choose a separate NEW PRIVATE directory — never share",initialfile="private-governance-map")
+        if not private:return
+        data=dialog.result
+        def done(result):
+            self.report_path=path
+            self.report_label.set(path+"\nRecords: "+str(result["records"])+" • Restricted review only\nPrivate mapping: "+private+" (DO NOT SHARE)")
+        self.run("Checking hashes and minimizing typed records…",lambda:prepare_share(source,data["digest"],path,private,data["policy"]),done)
+
+    def custody_workflow(self):
+        dialog=Dialog(self.root,"Verify signed custody checkpoint",[
+            ("ledger","Ledger JSON","","file"),("digest","Recorded ledger SHA-256","","text"),
+            ("trust","Independent trust roster JSON","","file"),("trust_digest","Recorded trust roster SHA-256","","text")],
+            notice="Verifies signatures, chain links and allowed role transitions. Signed attestations do not prove physical custody or actual acquisition authenticity.")
+        if not dialog.result or not all(dialog.result.values()):return
+        data=dialog.result
+        def done(result):
+            self.report_path=None
+            self.report_label.set("Custody signatures valid • Entries: "+str(result["entries"])+" • Subjects: "+str(len(result["subjects"]))+"\nHead: "+result["head_sha256"])
+        self.run("Checking independent trust and signed custody chain…",lambda:verify_ledger(data["ledger"],data["digest"],data["trust"],data["trust_digest"]),done)
+
+    def governed_review_workflow(self):
+        share=filedialog.askdirectory(parent=self.root,title="Select sealed share candidate",mustexist=True)
+        if not share:return
+        private=filedialog.askdirectory(parent=self.root,title="Select separate PRIVATE mapping",mustexist=True)
+        if not private:return
+        source=filedialog.askdirectory(parent=self.root,title="Select original verified AI-ready derivatives",mustexist=True)
+        if not source:return
+        dialog=Dialog(self.root,"Resolve GOV citations locally",[
+            ("share_digest","Recorded share SHA256SUMS digest","","text"),
+            ("private_digest","Recorded private SHA256SUMS digest","","text"),
+            ("source_digest","Recorded source SHA256SUMS digest","","text"),("request","Citation request JSON","","file")],
+            notice="Checks exact citations against the original derivative and local map. It does not validate AI conclusions or authorize execution.")
+        if not dialog.result or not all(dialog.result.values()):return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW PRIVATE directory for citation review",initialfile="private-citation-review")
+        if not path:return
+        data=dialog.result
+        def done(result):
+            self.report_path=path;self.report_label.set(path+"\nBound citations: "+str(len(result["citations"]))+" • PRIVATE review required")
+        self.run("Checking share, private map and source citations…",lambda:resolve_citations(share,data["share_digest"],private,data["private_digest"],source,data["source_digest"],data["request"],path),done)
 
     def adaptive_workflow(self):
         source=filedialog.askdirectory(parent=self.root,title="Select a single AI-ready acquisition folder",mustexist=True)
