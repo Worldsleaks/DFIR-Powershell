@@ -11,11 +11,14 @@ def self_test(args):
     parser = argparse.ArgumentParser(description="Synthetic native desktop smoke test")
     for option in ("db", "evidence", "verifier", "sha256", "output"):
         parser.add_argument("--" + option, required=True)
+    parser.add_argument("--expect-evtx", action="store_true")
     a = parser.parse_args(args)
     ws = Workspace.create(a.db, "SYNTHETIC-DESKTOP")
     imported, summary = ws.import_evidence("synthetic", a.evidence, a.verifier, a.sha256)
     if not imported["digest_compared"] or summary["hosts"] != 1 or not imported["event_count"]:
         raise RuntimeError("verified import failed")
+    if a.expect_evtx and not any(e["fields"]["event_id"] == 731 for e in ws.events(event_type="windows_event")["events"]):
+        raise RuntimeError("verified frozen EVTX import failed")
     root = gui.tk.Tk()
     try:
         desktop = gui.Desktop(root, str(Path(a.db).absolute()))

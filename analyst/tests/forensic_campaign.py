@@ -77,6 +77,8 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             r=c.ingest(db,label,source,verifier,expected)
             require(r["digest_compared"] and r["status_validated"], "independent verification not established")
             require(r["event_count"]>=3, "missing expected timeline events")
+        if evtx_fixture:
+            require(any(e["fields"]["event_id"]==731 for e in Workspace(db).events(event_type="windows_event")["events"]), "native EVTX did not enter timeline")
         passed("actual verifier: Windows directory, Linux ZIP, benign directory", acquisitions=3)
         with c.database(db) as handle:
             rows=c.finding_rows(handle)
@@ -111,10 +113,11 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
         require(sha(archive)==sources[1][1] and sha(windows/"manifest.sha256.csv")==sources[0][1],"source changed")
         passed("tampered member, wrong external digest and duplicate manifest rejected; database unchanged")
         if desktop:
+            binary_sha=sha(desktop)
             out=base/"desktop-report"
             subprocess.run([str(desktop),"--self-test","--db",str(base/"desktop.sqlite"),
                             "--evidence",str(windows),"--verifier",str(verifier),
-                            "--sha256",sources[0][1],"--output",str(out)],check=True,timeout=120)
+                            "--sha256",sources[0][1],"--output",str(out)]+(["--expect-evtx"] if evtx_fixture else []),check=True,timeout=120)
             verified_report(out)
             if evtx_fixture:
                 # The exact frozen worker entry point must decode a native synthetic EVTX.
@@ -122,8 +125,9 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
                                     check=True,capture_output=True,timeout=30)
                 decoded=json.loads(proc.stdout)
                 require(any(e["fields"]["event_id"]==731 for e in decoded["records"]),"frozen native EVTX parser missing fixture")
+            require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture))
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha)
     return results
 
 def main():
