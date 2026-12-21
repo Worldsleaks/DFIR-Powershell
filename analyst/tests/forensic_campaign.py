@@ -179,7 +179,8 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require(not list(bundle.rglob("*.sqlite")),"raw case db disclosed")
             # Native extracted binary readers exercised in the frozen desktop.
             from test_deep_323 import pf,usn,mft
-            for kind,data in (("prefetch",pf()),("usn",usn()),("mft",mft())):
+            from corpus_327 import amcache,system,shim_blob
+            for kind,data in (("prefetch",pf()),("usn",usn()),("mft",mft()),("amcache",amcache()),("shimcache",system()),("shimcache-blob",shim_blob())):
                 raw=base/(kind+".bin");raw.write_bytes(data);dest=base/(kind+"-native")
                 subprocess.run([str(desktop),"native-windows","--input",str(raw),"--sha256",sha(raw),"--kind",kind,"--output",str(dest)],check=True,timeout=60)
                 record=json.loads((dest/"native_events.jsonl").read_text().splitlines()[0])
@@ -197,11 +198,24 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             response.write_text(json.dumps(review),encoding="utf-8")
             cmd=[str(desktop),"ai-review","validate","--packet",str(packet),"--sha256",sha(packet/"SHA256SUMS"),"--response",str(response)]
             subprocess.run(cmd,check=True,timeout=60)
+            # Independent additional packet, not an overlapping export of the original case.
+            additional=base/"additional-src"
+            extra=fixture(additional,"Linux",{"logs/classic/auth.log.tail":b"2026-01-02T03:04:06Z synthetic sshd[101]: Failed password for test from 192.0.2.8 port 1235 ssh2\n"},architecture="amd64",meta_extra={"ComputerName":"additional-synthetic"})
+            extra_ai=base/"additional-ai";extra_review=base/"additional-review"
+            proc=subprocess.run([str(desktop),"ai-export",str(additional),"--verifier",str(verifier),"--sha256",digest(extra["manifest.sha256.csv"]),"--output",str(extra_ai)],timeout=120)
+            require(proc.returncode in (0,2),"additional AI export failed")
+            proc=subprocess.run([str(desktop),"ai-review","prepare","--input",str(extra_ai),"--sha256",sha(extra_ai/"SHA256SUMS"),"--output",str(extra_review)],timeout=120)
+            require(proc.returncode in (0,2),"additional review packet failed")
+            plan=base/"corroboration-plan.json"
+            plan.write_text(json.dumps({"schema":"artifacthog.hypothesis_plan/1","tests":[{"hypothesis_index":1,"event_type":"log_event","start_utc":"2026-01-02T03:00:00Z","end_utc":"2026-01-02T04:00:00Z","support":{"action":"ssh_failure"},"counter":{"action":"ssh_success"},"min_count":1}]}),encoding="utf-8")
+            output=base/"corroboration"
+            proc=subprocess.run([str(desktop),"ai-review","corroborate","--packet",str(packet),"--sha256",sha(packet/"SHA256SUMS"),"--response",str(response),"--additional",str(extra_review),"--additional-sha256",sha(extra_review/"SHA256SUMS"),"--plan",str(plan),"--output",str(output)],timeout=120)
+            require(proc.returncode==2 and json.loads((output/"corroboration.json").read_text())["results"][0]["status"]=="supporting_observations","frozen corroboration failed")
             review["hypotheses"][0]["evidence_ids"]=["AH:"+"0"*32];response.write_text(json.dumps(review),encoding="utf-8")
             require(subprocess.run(cmd,timeout=60).returncode==1,"invented citation was accepted")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True)
     return results
 
 def main():

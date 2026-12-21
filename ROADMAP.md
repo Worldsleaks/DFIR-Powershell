@@ -113,3 +113,16 @@ Candidates are not disk/memory images, completeness guarantees, exhaustive detec
 
 - [x] Stable v3.23.0 published after all 22 validation/publication jobs passed. Milestones 3.19.1–3.23.0 are integrated in this suite release, not separate tags.
 - [ ] Native Amcache/Shimcache/SRUM, compressed Prefetch, sparse USN and complete NTFS; wider ground-truth corpus and approved enterprise/tenant validation.
+
+## 3.23.1–3.27.0 — Integrated Advanced Forensics
+
+| Milestone | Implemented scope |
+|---|---|
+| 3.23.1 | Explicit log-clock variants, operator context, reception-time correction |
+| 3.24.0 | Limited native REGF, Win10 Shimcache; Windows-host ESENT/XPRESS |
+| 3.25.0 | Bounded Linux container/service metadata and opt-in known application logs |
+| 3.26.0 | Deterministic corpus, expected outcomes and new frozen validation gates |
+| 3.27.0 | Typed corroboration against distinct additional review evidence |
+
+- [ ] Stable release after validation/publication gates.
+- [ ] Wider real-world corpus, alternative registry layouts, compressed checksum variants, cross-platform ESENT/XPRESS, independently authorized enterprise lab/tenant validation.

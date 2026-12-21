@@ -70,18 +70,22 @@ def prepare(source,expected,output,max_events=20000):
         with exclusive(target/f"prompt_{lang}.txt") as out:out.write(prompt+"\n")
     seal(target);return summary
 
-def verify_review(packet,expected,response):
+def review_index(packet,expected):
     bundle=Derivatives(packet,expected)
     # Verify packet manifest + event records before accepting any external response.
-    index=set()
+    index={}
     for _,raw in bounded_lines(bundle.read("review_events.jsonl",MAX_PACKET),total_limit=MAX_PACKET):
         row=strict_json(raw)
         if not isinstance(row,dict) or row.get("schema")!=SCHEMA or not REF.fullmatch(str(row.get("reference_id",""))):raise ValueError("invalid review packet row")
         ev=row.get("evidence")
-        if not isinstance(ev,dict) or not {"evidence_sha256","artifact_id","artifact_sha256","record"}<=set(ev) or row["reference_id"]!=ref_id({"evidence_sha256":ev["evidence_sha256"]},{"artifact_id":ev["artifact_id"],"sha256":ev["artifact_sha256"],"record":ev["record"]}):raise ValueError("review reference mismatch")
+        if not isinstance(ev,dict) or not {"evidence_sha256","artifact_id","artifact_sha256","record"}<=set(ev) or any(not isinstance(ev[k],str) or not re.fullmatch(r"[a-f0-9]{64}",ev[k]) for k in ("artifact_sha256","evidence_sha256")) or not re.fullmatch(r"a-[a-f0-9]{24}",str(ev["artifact_id"])) or type(ev["record"]) is not int or ev["record"]<1 or row["reference_id"]!=ref_id({"evidence_sha256":ev["evidence_sha256"]},{"artifact_id":ev["artifact_id"],"sha256":ev["artifact_sha256"],"record":ev["record"]}):raise ValueError("review reference mismatch")
         if row["reference_id"] in index:raise ValueError("duplicate review reference")
-        index.add(row["reference_id"])
+        index[row["reference_id"]]=row
         if len(index)>MAX_EVENTS:raise ValueError("review index cap")
+    return bundle,index
+
+def verify_review(packet,expected,response):
+    _,index=review_index(packet,expected)
     with open_regular(Path(response),cap=1024**2) as f:raw=f.read(1024**2+1)
     if len(raw)>1024**2:raise ValueError("response cap")
     obj=strict_json(raw)
@@ -99,9 +103,13 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="command",required=True)
     b=sub.add_parser("prepare");b.add_argument("--input",required=True);b.add_argument("--sha256",required=True);b.add_argument("--output",required=True);b.add_argument("--max-events",type=int,default=20000)
     q=sub.add_parser("validate");q.add_argument("--packet",required=True);q.add_argument("--sha256",required=True);q.add_argument("--response",required=True)
+    c=sub.add_parser("corroborate");c.add_argument("--packet",required=True);c.add_argument("--sha256",required=True);c.add_argument("--response",required=True);c.add_argument("--additional",required=True);c.add_argument("--additional-sha256",required=True);c.add_argument("--plan",required=True);c.add_argument("--output",required=True)
     a=p.parse_args(argv)
     try:
-        r=prepare(a.input,a.sha256,a.output,a.max_events) if a.command=="prepare" else verify_review(a.packet,a.sha256,a.response)
+        if a.command=="corroborate":
+            from .hypothesis_review import corroborate
+            r=corroborate(a.packet,a.sha256,a.response,a.additional,a.additional_sha256,a.plan,a.output)
+        else:r=prepare(a.input,a.sha256,a.output,a.max_events) if a.command=="prepare" else verify_review(a.packet,a.sha256,a.response)
         print(json.dumps(r));return 2 if r.get("limited") else 0
     except (ValueError,OSError,UnicodeError,RecursionError,TypeError):print("Review operation failed: invalid source, digest, schema or evidence citation.");return 1
 if __name__=="__main__":raise SystemExit(main())

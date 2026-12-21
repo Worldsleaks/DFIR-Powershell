@@ -1,4 +1,4 @@
-# ArtifactHog Analyst — 3.23.0
+# ArtifactHog Analyst — 3.27.0
 
 Offline timeline and candidate PID correlations from previously acquired ArtifactHog evidence. Python 3.11+ standard library, plus a trusted compiled ArtifactHog Verify. Default analysis has no collection, remote access, archive extraction, shell execution from evidence or automatic uploads. Authenticated integrations are separate, explicitly authorized CLI workflows.
 
@@ -356,3 +356,5 @@ See the [Enterprise operator guide](ENTERPRISE_GUIDE.md) for additive incident p
 
 
 See the [Deep Forensics and AI Review guide](DEEP_FORENSICS_GUIDE.md) for the new native readers, extended collection and verified handoffs.
+
+See [Advanced Forensics & Evidence Corroboration](ADVANCED_FORENSICS_GUIDE.md) for native REGF/ESENT/XPRESS scope, explicit source-clock handling and additional-evidence review.

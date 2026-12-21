@@ -10,8 +10,9 @@ import json
 import re
 from .evidence import Evidence, EvidenceIntegrityError, AnalysisLimitError, safe_output, strict_json, MAX_STREAM_TOTAL
 from . import __version__
-from .linux_events import auth_line, MAX_LINE
+from .linux_events import auth_line, split_log_clock, MAX_LINE
 from .web_events import parse_web_access, WEB_ACCESS, WEB_ROTATION
+from .application_events import APP_NAME,parse_application
 
 MAX_EVENTS = 20000
 MAX_CORRELATIONS = 20000
@@ -286,7 +287,8 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
                 oversized+=1;continue
             line=raw.decode("utf-8",errors="replace").rstrip("\r\n")
             first=line.split(maxsplit=1)
-            t=timestamp(first[0]) if first else None
+            clock=split_log_clock(line)
+            t=clock[0] if clock else timestamp(first[0]) if first else None
             event_type="log_event"
             fields={}
             if "audit_audit.log" in name:
@@ -314,10 +316,10 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
                 auth=auth_line(line)
                 if auth:
                     if auth["timestamp"] is None:unresolved+=1
-                    add(name,i,event_type,auth["timestamp"],auth["fields"],auth["time_basis"])
+                    add(name,i,event_type,auth["timestamp"],auth["fields"],"journal_reception" if name=="logs/journal.txt" and auth["timestamp"] else auth["time_basis"])
                     continue
             if t:
-                add(name,i,event_type,t,fields)
+                add(name,i,event_type,t,fields,"journal_reception" if name=="logs/journal.txt" else None)
             else:
                 omitted+=1
         if omitted:
@@ -399,6 +401,19 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
             with gzip.GzipFile(fileobj=data,mode="rb") as decoded:consume(decoded)
         else:consume(data)
         if omitted:warnings.append({"artifact":name,"reason":f"{omitted} unsupported or malformed access records omitted"})
+    def application_logs(name,data):
+        omitted=0
+        def consume(stream):
+            nonlocal omitted
+            for i,line in bounded_lines(stream,total_limit=128*1024**2):
+                result=parse_application(name,line)
+                if not result:omitted+=1;continue
+                stamp,fields=result
+                add(name,i,"application_log",stamp,fields)
+        if name.endswith(".gz"):
+            with gzip.GzipFile(fileobj=data,mode="rb") as decoded:consume(decoded)
+        else:consume(data)
+        if omitted:warnings.append({"artifact":name,"reason":f"{omitted} application records without supported explicit time omitted"})
     def windows_prefetch(name,data):
         from .native_windows import prefetch
         omitted=0
@@ -406,6 +421,14 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
             if error:omitted+=1;continue
             add(name,row["record"],row["event_type"],row["timestamp"],row["fields"],row["time_basis"])
         if omitted:warnings.append({"artifact":name,"reason":f"{omitted} unsupported/unset Prefetch observations"})
+    def native_artifact(name,data):
+        from .native_windows import parse as parse_native
+        kind={"Native Windows/Amcache.hve":"amcache","Native Windows/Shimcache.bin":"shimcache-blob","Native Windows/SRUDB.dat":"srum"}[name]
+        omitted=0
+        for row,error in parse_native(data,kind):
+            if error:omitted+=1;continue
+            add(name,row["record"],row["event_type"],row["timestamp"],row["fields"],row["time_basis"])
+        if omitted:warnings.append({"artifact":name,"reason":f"{omitted} unsupported native records omitted"})
     if evidence.info["platform"] == "Windows":
         plan=[("System Information/Processes.csv",win_process),
               ("System Information/Active Connections.csv",win_connection),("System Information/UDP Endpoints.csv",win_udp)]
@@ -415,6 +438,7 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
         plan.append(("System Information/Recently Installed Software.csv",win_install))
         pf_names=sorted(n for n in evidence.manifest if re.fullmatch(r"Native Windows/Prefetch/[A-Za-z0-9._-]{1,200}\.pf",n,re.I))
         plan.extend((name,windows_prefetch) for name in pf_names[:64])
+        plan.extend((name,native_artifact) for name in ("Native Windows/Amcache.hve","Native Windows/Shimcache.bin","Native Windows/SRUDB.dat"))
         if len(pf_names)>64:limited=True;warnings.append({"reason":"Prefetch source cap reached"})
         if len(evtx_names)>32:
             limited=True
@@ -428,6 +452,9 @@ def build_timeline(evidence, *, event_sink=None, event_budget=None):
         plan.extend((name,rotated_log) for name in rotations[:100])
         web_names=sorted(n for n in evidence.manifest if n in WEB_ACCESS or WEB_ROTATION.fullmatch(n))
         plan.extend((name,web_logs) for name in web_names[:24])
+        app_names=sorted(n for n in evidence.manifest if APP_NAME.fullmatch(n))
+        plan.extend((name,application_logs) for name in app_names[:96])
+        if len(app_names)>96:limited=True;warnings.append({"reason":"application log source cap reached"})
         if len(web_names)>24:limited=True;warnings.append({"reason":"web access source cap reached"})
         if len(rotations)>100:
             limited=True; warnings.append({"reason":"rotated log source cap reached"})

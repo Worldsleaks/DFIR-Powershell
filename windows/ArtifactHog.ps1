@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    ArtifactHog - Windows DFIR triage collector (2.6.0-rc.1).
+    ArtifactHog - Windows DFIR triage collector (2.7.0-rc.1).
 .DESCRIPTION
     Collects live endpoint artifacts locally, records acquisition outcomes, and
     creates a SHA-256 manifest and a verified ZIP. No upload or source deletion.
@@ -35,6 +35,7 @@ param(
     [string]$CancelFile = '',
     [switch]$IncludeCommandLines,
     [switch]$IncludePrefetchFiles,
+    [switch]$IncludeNativeExecutionFiles,
     [ValidateSet('General','Cryptomining','Ssh-Intrusion','Web-Compromise','Ransomware','Custom')][string]$IncidentProfile = 'General',
     [string[]]$ArtifactGroups = @()
 )
@@ -123,7 +124,7 @@ function Copy-ArtifactHogBoundedFile {
     $item=Get-Item -LiteralPath $Source -Force -ErrorAction Stop
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Not a regular source file'}
     $cap=[Math]::Min([long]$Limit,[Math]::Min([long]$Policy.MaxArtifact,[long]($Policy.MaxTotal-$Policy.Bytes)))
-    if ($item.Length -le 0 -or $item.Length -gt $cap) {throw 'Prefetch source exceeds byte policy or is empty'}
+    if ($item.Length -le 0 -or $item.Length -gt $cap) {throw 'Source exceeds byte policy or is empty'}
     $length=[long]$item.Length;$modified=$item.LastWriteTimeUtc
     $src=[IO.File]::Open($item.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
     try {
@@ -467,6 +468,7 @@ function Invoke-ArtifactHogCollection {
         [switch]$BrowserHistory,
         [switch]$CommandLines,
         [switch]$PrefetchFiles,
+        [switch]$NativeExecutionFiles,
         [string]$Incident='General',
         [string[]]$Groups=@(),
         [hashtable]$Policy
@@ -558,6 +560,27 @@ function Invoke-ArtifactHogCollection {
     } else {
         $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath $pfCoverage -Source 'Prefetch' -SkipReason 'Explicit Prefetch files opt-in required' -Action {}))
     }
+    # Explicit, bounded native execution artifact acquisition. Never collect the
+    # full SYSTEM hive, SAM, SECURITY, credentials, or create a live shadow copy.
+    $nativeSkip=if ($NativeExecutionFiles) {''} else {'Explicit native execution files opt-in required'}
+    foreach ($native in @(
+        @{Name='Native Windows\Amcache.hve';Path=(Join-Path $env:SystemRoot 'AppCompat\Programs\Amcache.hve')},
+        @{Name='Native Windows\SRUDB.dat';Path=(Join-Path $env:SystemRoot 'System32\sru\SRUDB.dat')}
+    )) {
+        $current=$native.Path
+        $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath $native.Name -Source 'Allowlisted regular native file; live copy may be locked or dirty' -SkipReason $nativeSkip -Action {
+            param($dest);Copy-ArtifactHogBoundedFile -Source $current -Destination $dest -Policy $Policy -Limit 512MB
+        }))
+    }
+    $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'Native Windows\Shimcache.bin' -Source 'HKLM SYSTEM CurrentControlSet AppCompatCache selected binary value only' -SkipReason $nativeSkip -Action {
+        param($dest)
+        $key='HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\AppCompatCache'
+        $value=(Get-ItemProperty -LiteralPath $key -Name AppCompatCache -ErrorAction Stop).AppCompatCache
+        if ($value -isnot [byte[]] -or $value.Length -le 0 -or $value.Length -gt [Math]::Min(32MB,[Math]::Min($Policy.MaxArtifact,($Policy.MaxTotal-$Policy.Bytes)))) {throw 'AppCompatCache value absent or exceeds policy'}
+        if (Get-ArtifactHogStopReason $Policy) {throw 'Collection stopped'}
+        $out=[IO.File]::Open($dest,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try {$out.Write($value,0,$value.Length)} finally {$out.Dispose()}
+    }))
     $results.Add((Invoke-ArtifactHogArtifact -Root $root -Policy $Policy -RelativePath 'System Information\Execution Availability.csv' -Source 'Amcache/SYSTEM/SRUM file metadata only' -SkipReason $(if ('execution' -notin $selectedGroups) {'Incident execution group not selected'}) -Action {
         param($dest); Save-ArtifactHogExecutionAvailability -Destination $dest
     }))
@@ -737,7 +760,7 @@ function Invoke-ArtifactHogCollection {
     $architecture = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
     $runStatus = if ($failures -gt 0) { 'Partial' } else { 'CompletedWithRecordedOutcomes' }
     $metadata = [ordered]@{
-        Version = '2.6.0-rc.1'
+        Version = '2.7.0-rc.1'
         EvidenceSchemaVersion = '1.0.0'
         Platform = 'Windows'
         CaseId = $Identifier
@@ -760,6 +783,7 @@ function Invoke-ArtifactHogCollection {
         ArtifactGroups = $selectedGroups
         CommandLinesEnabled = [bool]$CommandLines
         PrefetchFilesEnabled = [bool]$PrefetchFiles
+        NativeExecutionFilesEnabled = [bool]$NativeExecutionFiles
         CollectionCancelled = [bool]$stop
         Limits = @{MaxArtifactBytes=$Policy.MaxArtifact; MaxTotalBytes=$Policy.MaxTotal; CollectionDurationSeconds=$Policy.Duration; EventLogHours=$Policy.Hours; SoftByteTargets=$true}
         OutputBytes = $Policy.Bytes
@@ -788,7 +812,7 @@ function Invoke-ArtifactHogCollection {
 if ($MyInvocation.InvocationName -ne '.') {
     try {
         $policy = New-ArtifactHogPolicy -Profile $Profile -Total $MaxTotalMiB -Artifact $MaxArtifactMiB -Duration $MaxDurationSeconds -Hours $EventLogHours -CancelFile $CancelFile
-        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -PrefetchFiles:$IncludePrefetchFiles -Incident $IncidentProfile -Groups $ArtifactGroups -Policy $policy)
+        exit (Invoke-ArtifactHogCollection -ParentPath $OutputPath -Identifier $CaseId -NoArchive:$SkipArchive -NoEventLogs:$SkipEventLogs -BrowserHistory:$IncludeBrowserHistory -CommandLines:$IncludeCommandLines -PrefetchFiles:$IncludePrefetchFiles -NativeExecutionFiles:$IncludeNativeExecutionFiles -Incident $IncidentProfile -Groups $ArtifactGroups -Policy $policy)
     } catch {
         Write-Error -ErrorRecord $_ -ErrorAction Continue
         Write-Warning 'ArtifactHog did not complete successfully. Any evidence directory or partial archive has been retained.'

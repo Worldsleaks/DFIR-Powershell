@@ -17,6 +17,8 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
+**3.27.0 source milestone — Advanced Forensics and Evidence Corroboration (integrated 3.23.1–3.27.0).** Explicit contextual source clocks; bounded Amcache/Win10 Shimcache native decoding; Windows-host ESENT SRUM and MAM XPRESS readers; opt-in native collection, enterprise Linux metadata/application logs, reproducible corpus and typed additional-evidence review. [Advanced operator guide](analyst/ADVANCED_FORENSICS_GUIDE.md). Stable downloads change after all release gates pass.
+
 **3.23.0 stable — Deep Forensics and evidence-bound AI review (integrated 3.19.1–3.23.0).** All 22 release validation and publication jobs passed, including the pinned ChronoForge import test and native frozen Windows/Linux campaigns. Limited extracted Windows Prefetch/MFT/USN decoding, opt-in Prefetch acquisition, deeper Linux process/audit/web metadata, verified ChronoForge handoff and exact AI citation validation. [Deep Forensics operator guide](analyst/DEEP_FORENSICS_GUIDE.md). Native registry/ESE and production environment validation remain separate.
 
 **3.19.0 — Enterprise Incident Response (previous release).** All 22 release validation and publication jobs passed, including both native frozen multi-host AI bundle campaigns, Linux smoke tests across six distribution families and package verification. Incident-specific profiles, bounded filesystem metadata, a verified multihost AI bundle, offline SIEM query plans and expanded read-only MCP. [Enterprise operator guide](analyst/ENTERPRISE_GUIDE.md). Production endpoint and tenant validation remain separate.
@@ -182,7 +184,7 @@ Both collectors provide [Quick, Standard and Deep profiles](profiles/README.md) 
 | | Windows | Linux |
 |---|---|---|
 | **Collector** | [ArtifactHog.ps1](windows/ArtifactHog.ps1) | [ArtifactHog Linux](linux/) |
-| **Current version** | `2.4.0-rc.3` | `2.5.0-rc.2` |
+| **Current version** | `2.7.0-rc.1` | `2.8.0-rc.1` |
 | **Runtime** | Windows PowerShell 5.1 / PowerShell 7.x | Static Go ELF; no runtime installation |
 | **Distribution** | [Windows script and checksum](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml) | [Linux binaries and checksums](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) |
 | **Documentation** | [Windows guide](windows/README.md) | [Linux guide](linux/README.md) |
@@ -230,7 +232,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.23.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.27.0 source) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst

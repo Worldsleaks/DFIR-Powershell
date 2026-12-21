@@ -95,3 +95,5 @@ References: [RFC 3164](https://www.rfc-editor.org/rfc/rfc3164),
 [memfd_create](https://man7.org/linux/man-pages/man2/memfd_create.2.html).
 
 3.16.2 streams the original bytes with a bounded buffered reader, hashes them in one pass, drains oversized lines, and rejects files whose size or modification time changes while reading.
+
+For independently known legacy year/fixed offset and RFC5424, see [Advanced Forensics](ADVANCED_FORENSICS_GUIDE.md). Operator context is distinct from source time.
