@@ -75,7 +75,7 @@ jobs:
         run: |
           python3 scripts/package-release.py packages release --tag "$TAG" --commit "$GITHUB_SHA" --include-sbom
           (cd release && sha256sum -c SHA256SUMS)
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v6, Node.js 24
         with:
           name: artifacthog-release-assets
           path: release/

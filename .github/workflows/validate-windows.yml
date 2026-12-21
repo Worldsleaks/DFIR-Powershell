@@ -39,7 +39,7 @@ jobs:
           $hash = (Get-FileHash -LiteralPath windows/dist/ArtifactHog.ps1 -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  ArtifactHog.ps1" | Set-Content -LiteralPath windows/dist/SHA256SUMS -Encoding ascii
       - name: Upload Windows script and checksum
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v6, Node.js 24
         with:
           name: artifacthog-windows
           path: windows/dist/
