@@ -129,7 +129,7 @@ Candidates are not disk/memory images, completeness guarantees, exhaustive detec
 
 ## 3.27.1–3.31.0 — Evidence Quality & AI Intelligence
 
-Integrated implementation: see [scope and operator guide](analyst/EVIDENCE_QUALITY_GUIDE.md).
+Stable v3.31.0 published after all 22 validation/publication jobs passed (integrated milestone, not five separate tags). See [scope and operator guide](analyst/EVIDENCE_QUALITY_GUIDE.md).
 
 | Milestone | Implemented scope |
 |---|---|
