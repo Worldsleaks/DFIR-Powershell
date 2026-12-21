@@ -19,7 +19,8 @@ func incidentGroups(profile, custom string)(map[string]bool,error){
     switch profile {
     case "general":
     case "cryptomining","ransomware":result["filesystem"]=true
-    case "ssh-intrusion":result["sessions"]=true;result["filesystem"]=true
+    case "container-incident":result["filesystem"]=true;result["applications"]=true
+    case "ssh-intrusion","lateral-movement","data-exfiltration","insider-threat":result["sessions"]=true;result["filesystem"]=true
     case "web-compromise":result["web"]=true;result["filesystem"]=true
     case "custom":
         if custom=="" {return nil,errors.New("custom incident profile requires artifact groups")}

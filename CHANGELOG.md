@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.32.0 — Adaptive Incident Response
+
+- Offline scenario-selected, checksum-gated follow-up planner with per-family outcomes, source references and separate acquisition/decoder review actions.
+- Ten investigation scenarios, additional additive Linux and Windows profiles, web/session coverage families, source-version-aware legacy matrix handling. No automatic collection or sensitive opt-ins.
+- Frozen CLI and desktop Reports workflow, English/Spanish plans, release-gated synthetic checks. [Operator guide](analyst/ADAPTIVE_IR_GUIDE.md).
+
 ## 3.31.0 — Evidence Quality & AI Intelligence (integrated 3.27.1–3.31.0)
 
 - **3.27.1:** bounded process enumeration and cancellation, live file mutation and rotation coverage, bounded browser copy, duplicate/case-aliased outcome rejection, chunk count cap.

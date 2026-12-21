@@ -135,6 +135,7 @@ def package(source, dest, tag, commit, include_sbom=False):
             or validation["scenarios"][-1].get("registry_corpus_checked") is not True
             or validation["scenarios"][-1].get("additional_corroboration_checked") is not True
             or validation["scenarios"][-1].get("evidence_quality_checked") is not True
+            or validation["scenarios"][-1].get("adaptive_ir_checked") is not True
             or validation["scenarios"][-1].get("lnk_header_checked") is not True
             or validation["scenarios"][-1].get("ai_export_checked") is not True
             or build.get("schema") != "artifacthog.desktop-build/1" or build.get("suite") != tag[1:]

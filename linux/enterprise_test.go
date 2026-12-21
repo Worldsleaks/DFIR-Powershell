@@ -33,6 +33,12 @@ func TestCPUSampleAndUnitFields(t *testing.T){
 func TestIncidentProfilesAndMetadata(t *testing.T){
     cfg,_,err:=parseArgs([]string{"--profile=quick","--incident-profile=cryptomining"},&bytes.Buffer{})
     if err!=nil || !cfg.ArtifactGroups["filesystem"] || cfg.Profile!="quick" || cfg.CommandLines || cfg.IncludeWebLogs {t.Fatalf("invalid policy: %+v %v",cfg,err)}
+    for _,profile:=range []string{"container-incident","lateral-movement","data-exfiltration","insider-threat"}{
+        cfg,_,err:=parseArgs([]string{"--incident-profile="+profile},io.Discard)
+        if err!=nil || !cfg.ArtifactGroups["filesystem"] || cfg.CommandLines || cfg.IncludeWebLogs || cfg.IncludeAppLogs{t.Fatalf("invalid adaptive profile %s: %v",profile,err)}
+        if profile=="container-incident" && !cfg.ArtifactGroups["applications"]{t.Fatal("missing container application group")}
+        if profile!="container-incident" && !cfg.ArtifactGroups["sessions"]{t.Fatal("missing sessions group")}
+    }
     for _,args:=range [][]string{{"--incident-profile=custom"},{"--artifact-groups=filesystem"},{"--incident-profile=custom","--artifact-groups=../"},{"--include-web-logs"}}{
         if _,_,err:=parseArgs(args,&bytes.Buffer{});err==nil{t.Fatalf("accepted invalid options: %v",args)}
     }

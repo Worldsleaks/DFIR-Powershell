@@ -1,6 +1,6 @@
 # ArtifactHog Linux — live-triage collector
 
-Version: **2.9.0-rc.1** (release candidate)
+Version: **2.10.0-rc.1** (release candidate)
 
 ArtifactHog Linux is a standalone, locally executed ELF collector for authorized enterprise Linux incident response. It uses Go's standard library and static builds (CGO disabled); no Go runtime, Python, Bash, package installation or agent is needed on the target. Optional native commands provide richer evidence when present.
 
@@ -188,3 +188,7 @@ Standard/Deep add container and systemd generator metadata. Use `--incident-prof
 ## Evidence quality and additional metadata
 
 See the [3.31 operator guide](../analyst/EVIDENCE_QUALITY_GUIDE.md) for collection/analysis separation, sealed collection summary, additional metadata and limits.
+
+## Adaptive IR presets
+
+New additive profiles: lateral-movement, data-exfiltration, insider-threat, container-incident. Sensitive collection remains explicitly opt-in. See the [Adaptive IR guide](../analyst/ADAPTIVE_IR_GUIDE.md); the planner runs independently on the analyst workstation.

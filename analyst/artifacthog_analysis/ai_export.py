@@ -230,7 +230,7 @@ def export_evidence(e,dest,*,identifiers=False,chunk_bytes=2*1024**2,chunk_recor
              "case_id":privacy.token("case",e.meta.get("CaseId")),"host":privacy.token("host",host_id if host_id is not None else e.meta.get("ComputerName")),
              "started_utc":timestamp(e.meta.get("StartedUtc")),"ended_utc":timestamp(e.meta.get("CollectionEndedUtc")),
              "profile":e.meta.get("Profile") if e.meta.get("Profile") in ("quick","standard","deep","Quick","Standard","Deep") else None,
-             "incident_profile":str(e.meta.get("IncidentProfile","")).lower() if str(e.meta.get("IncidentProfile","")).lower() in {"general","cryptomining","ssh-intrusion","web-compromise","ransomware","custom"} else None,
+             "incident_profile":str(e.meta.get("IncidentProfile","")).lower() if str(e.meta.get("IncidentProfile","")).lower() in {"general","cryptomining","ssh-intrusion","web-compromise","ransomware","container-incident","lateral-movement","data-exfiltration","insider-threat","custom"} else None,
              "manifest_sha256":e.manifest_digest,"evidence_sha256":e.info["input_sha256"],
              "external_digest_compared":bool(e.info.get("digest_compared")),
              "privacy":"selected identifiers (review required)" if identifiers else "within-export pseudonyms (not guaranteed anonymous)"}
