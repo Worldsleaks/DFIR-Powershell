@@ -18,11 +18,13 @@ import (
 	"time"
 )
 
-const version = "2.5.0-rc.3"
+const version = "2.6.0-rc.1"
 const mib int64 = 1024 * 1024
 
 type config struct {
-	Output, CaseID, Profile string
+	Output, CaseID, Profile, IncidentProfile string
+	ArtifactGroups map[string]bool
+	IncludeWebLogs bool
 	SkipArchive, SkipLogs, CommandLines, SocketOwners bool
 	MaxArtifact, MaxTotal, LogTail int64
 	Timeout, MaxDuration time.Duration
@@ -36,7 +38,10 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	f.StringVar(&c.Output, "out", ".", "approved evidence destination")
 	f.StringVar(&c.CaseID, "case-id", "", "case identifier (metadata only)")
 	f.StringVar(&c.Profile,"profile","standard","quick, standard, or deep (sensitive options remain explicit)")
-	f.DurationVar(&c.MaxDuration,"max-duration",10*time.Minute,"collection time budget; sealing is excluded")
+	f.StringVar(&c.IncidentProfile,"incident-profile","general","general, cryptomining, ssh-intrusion, web-compromise, ransomware, custom")
+    groups:=f.String("artifact-groups","","comma-separated allowlisted groups for custom profile: filesystem,sessions,web")
+    f.BoolVar(&c.IncludeWebLogs,"include-web-logs",false,"opt in to bounded known web access/error logs; may contain sensitive URLs")
+    f.DurationVar(&c.MaxDuration,"max-duration",10*time.Minute,"collection time budget; sealing is excluded")
 	f.BoolVar(&c.SkipArchive, "skip-archive", false, "retain sealed directory without ZIP")
 	f.BoolVar(&c.SkipArchive, "artifacts-only", false, "alias for --skip-archive: individual artifacts and catalog only")
 	f.BoolVar(&c.SkipLogs, "skip-logs", false, "skip journal, classic logs and kernel log")
@@ -54,6 +59,11 @@ func parseArgs(args []string, out io.Writer) (config, bool, error) {
 	if *v { return c, true, nil }
 	if f.NArg() != 0 { return c, false, errors.New("unexpected positional argument") }
 	c.Profile=strings.ToLower(c.Profile)
+    c.IncidentProfile=strings.ToLower(c.IncidentProfile)
+    var err error
+    c.ArtifactGroups,err=incidentGroups(c.IncidentProfile,*groups)
+    if err!=nil{return c,false,err}
+    if c.IncludeWebLogs && !c.ArtifactGroups["web"] {return c,false,errors.New("--include-web-logs requires web-compromise or custom web group")}
 	explicit:=map[string]bool{}
 	f.Visit(func(x *flag.Flag){explicit[x.Name]=true})
 	switch c.Profile {
@@ -188,12 +198,12 @@ func run(parent context.Context,cfg config) (int, error) {
 		"KernelRelease": kernelRelease, "Distribution": distroInfo(),
 		"TimeZone": zone, "UTCOffsetSeconds": offset, "StartedUtc": start,
 		"CollectionEndedUtc": utc(), "BinarySHA256": binaryHash, "BinaryHashError": binaryHashError,
-		"Status": status, "Outcomes": counts, "Profile":cfg.Profile, "CollectionCancelled":ctx.Err()!=nil, "ObservedScope": namespaceInfo(),
+		"Status": status, "Outcomes": counts, "Profile":cfg.Profile, "IncidentProfile":cfg.IncidentProfile, "ArtifactGroups":cfg.ArtifactGroups, "CollectionCancelled":ctx.Err()!=nil, "ObservedScope": namespaceInfo(),
 		"Limits": map[string]any{"MaxArtifactBytes": cfg.MaxArtifact, "MaxTotalBytes": cfg.MaxTotal,
 			"LogTailBytes": cfg.LogTail, "CollectionDuration":cfg.MaxDuration.String(), "CommandTimeout": cfg.Timeout.String(), "LogHours": cfg.LogHours,
 			"JournalLines": cfg.JournalLines, "MaxProcesses": cfg.MaxProcesses},
 		"Options": map[string]bool{"SkipLogs":cfg.SkipLogs, "SkipArchive":cfg.SkipArchive,
-			"IncludeCommandLines":cfg.CommandLines,"IncludeSocketOwners":cfg.SocketOwners},
+			"IncludeCommandLines":cfg.CommandLines,"IncludeSocketOwners":cfg.SocketOwners,"IncludeWebLogs":cfg.IncludeWebLogs},
 		"ScopeNote": "Live acquisition in the current PID, mount, user and network namespaces; no host-namespace entry.",
 	}
 	if err := writeJSON(filepath.Join(root,"acquisition.json"), meta); err != nil { return 1, err }

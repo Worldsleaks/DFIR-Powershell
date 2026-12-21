@@ -9,6 +9,7 @@ from . import __version__
 from .casework import REVIEW_STATES
 from .gui_backend import Workspace, PAGE_SIZE
 from .artifact_catalog import load_inventory, review_copy
+from .enterprise import build_bundle
 
 try:
     import tkinter as tk
@@ -306,6 +307,7 @@ class Desktop:
         self.report_label=tk.StringVar(value="No report generated in this session.")
         ttk.Label(page,textvariable=self.report_label,wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=8)
         self.button(page,"Copy report path",self.copy_report).pack(anchor="w")
+        self.button(page,"Enterprise AI bundle…",self.generate_enterprise,requires_case=False).pack(anchor="w",pady=(12,0))
         ttk.Label(page,text="Open the HTML files manually from the output directory. Review data-handling rules before sharing; verify SHA256SUMS.",wraplength=1000,style="Muted.TLabel").pack(anchor="w",pady=10)
 
     def artifacts_tab(self,page):
@@ -540,6 +542,20 @@ class Desktop:
             self.report_path=result["path"];self.report_label.set(result["path"]+"\nLanguages: "+result["report_language"]+"  •  Limited: "+str(result["limited"]))
             self.status.set("Report generated. Verify the SHA256SUMS inventory before use.")
         self.run("Generating and hashing report files…",lambda:ws.report(path,lang,*options),done)
+
+    def generate_enterprise(self):
+        dialog=Dialog(self.root,"Enterprise AI bundle",[
+            ("manifest","Approved case manifest","","file"),("verifier","Trusted Verify executable","","file")],
+            notice="All acquisitions require externally recorded SHA-256 digests. Output is local and pseudonymized, not anonymous. See the Enterprise operator guide.")
+        if not dialog.result or not all(dialog.result.values()):return
+        path=filedialog.asksaveasfilename(parent=self.root,title="Choose a NEW directory name for incident bundle",initialfile="incident-ai")
+        if not path:return
+        inputs=dialog.result
+        def done(result):
+            self.report_path=path
+            self.report_label.set(path+"\nHosts: "+str(result["hosts"])+" • Candidate links: "+str(result["correlations"])+" • Limited: "+str(result["limited"]))
+            self.status.set("Enterprise bundle generated. Review coverage and verify SHA256SUMS before sharing.")
+        self.run("Verifying approved acquisitions and building enterprise bundle…",lambda:build_bundle(inputs["manifest"],inputs["verifier"],path),done)
 
     def copy_report(self):
         if self.report_path:

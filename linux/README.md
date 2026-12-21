@@ -1,6 +1,6 @@
 # ArtifactHog Linux — live-triage collector
 
-Version: **2.5.0-rc.3** (release candidate)
+Version: **2.6.0-rc.1** (release candidate)
 
 ArtifactHog Linux is a standalone, locally executed ELF collector for authorized enterprise Linux incident response. It uses Go's standard library and static builds (CGO disabled); no Go runtime, Python, Bash, package installation or agent is needed on the target. Optional native commands provide richer evidence when present.
 
@@ -174,3 +174,8 @@ procfs sample records CPU tick deltas and elapsed milliseconds, not percent CPU;
 only unchanged PID/start-tick identities are associated. Unit inventory extracts
 selected static directives without expanding services or executing configuration.
 No direct access to other namespaces, credential stores or user home files.
+
+
+## Enterprise incident workflow (3.19)
+
+See the [Enterprise operator guide](../analyst/ENTERPRISE_GUIDE.md) for additive incident profiles, verified multihost AI export, limits, and native validation scope.

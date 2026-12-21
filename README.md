@@ -17,6 +17,8 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
+**3.19.0 — Enterprise Incident Response (source milestone).** Incident-specific profiles, bounded filesystem metadata, a verified multihost AI bundle, offline SIEM query plans and expanded read-only MCP. [Enterprise operator guide](analyst/ENTERPRISE_GUIDE.md). Stable binaries replace 3.18 only after release CI passes.
+
 **3.18.0 stable — forensic reliability, expanded collection and AI-ready evidence.** All 22 release validation and publication jobs passed. The native campaigns include the frozen AI export, synthetic privacy checks and derivative checksums. Enterprise endpoint and tenant validation remain separate.
 
 - 3.16.3: verified streaming for larger artifacts, fair source quotas, explicit

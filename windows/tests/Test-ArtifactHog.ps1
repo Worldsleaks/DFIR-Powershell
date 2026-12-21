@@ -110,6 +110,18 @@ try {
     $budget=New-ArtifactHogPolicy -Total 1 -Artifact 1
     $over=Invoke-ArtifactHogArtifact -Root $two -RelativePath 'big.txt' -Policy $budget -Action { param($p) [IO.File]::WriteAllBytes($p,(New-Object byte[] (1MB+1))) }
     Assert-ArtifactHogTest ($over.Status -eq 'Partial' -and $budget.StopReason -and (Test-Path -LiteralPath (Join-Path $two 'big.txt'))) 'Oversized evidence must be retained and stop later collectors.'
+    $groups=@(Get-ArtifactHogIncidentGroups -Incident Cryptomining)
+    Assert-ArtifactHogTest (('filesystem' -in $groups) -and ('execution' -in $groups)) 'Mining incident groups missing.'
+    $invalid=$false
+    try { Get-ArtifactHogIncidentGroups -Incident Custom -Groups @('../escape') | Out-Null } catch { $invalid=$true }
+    Assert-ArtifactHogTest $invalid 'Unknown group accepted.'
+    $testInventory=Join-Path $testRoot 'metadata-test'
+    [void](New-Item -ItemType Directory -Path $testInventory)
+    Set-Content -LiteralPath (Join-Path $testInventory 'sample.pf') -Value 'NEVER_READ_CONTENT'
+    $inventoryOutput=Join-Path $testRoot 'metadata.csv'
+    Save-ArtifactHogFileInventory -Directory $testInventory -Destination $inventoryOutput -Filter '*.pf' -Policy (New-ArtifactHogPolicy)
+    Assert-ArtifactHogTest (@(Import-Csv $inventoryOutput).Count -eq 1) 'Expected file metadata.'
+    Assert-ArtifactHogTest ((Get-Content -LiteralPath $inventoryOutput -Raw) -notmatch 'NEVER_READ_CONTENT') 'File content was acquired.'
     Write-Host 'All ArtifactHog synthetic checks passed.'
 } finally {
     # Only the test-owned GUID directory is deleted.

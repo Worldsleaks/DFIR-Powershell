@@ -46,3 +46,8 @@ desktop tests, independent custody assessment and manual accessibility checks
 remain future work.
 
 The campaign uses isolated synthetic evidence and unprivileged containers. Real enterprise server deployment, privileged Docker host configuration testing and live tenant integration remain pending.
+
+
+## Enterprise incident workflow (3.19)
+
+See the [Enterprise operator guide](ENTERPRISE_GUIDE.md) for additive incident profiles, verified multihost AI export, limits, and native validation scope.

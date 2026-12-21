@@ -160,9 +160,26 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             auth=list(ai.glob("authentication_*.jsonl"))
             require(len(auth)>1,"AI authentication chunks missing")
             require(all("SYNTHETIC_SECRET" not in p.read_text(encoding="ascii") and "192.0.2.10" not in p.read_text(encoding="ascii") for p in auth),"AI privacy policy failed")
+            # Native multi-host verification and export: actual directory and ZIP,
+            # shared pseudonym policy, independent source coverage and checksum inventory.
+            approved=base/"approved.json"
+            approved.write_text(json.dumps({"schema":"artifacthog.enterprise.case/1","case_id":"synthetic-enterprise",
+                "sources":[{"host_id":label,"path":str(source),"sha256":expected}
+                           for label,(source,expected) in zip(("windows","linux"),sources[:2])]}),encoding="utf-8")
+            bundle=base/"enterprise"
+            proc=subprocess.run([str(desktop),"enterprise","bundle","--manifest",str(approved),
+                                 "--verifier",str(verifier),"--output",str(bundle)],timeout=120)
+            require(proc.returncode==2 and not (bundle/"INCOMPLETE").exists(),"enterprise bundle incomplete")
+            context=json.loads((bundle/"00_incident_context.json").read_text(encoding="utf-8"))
+            require(context["hosts"]==2 and all(r["external_digest_compared"] for r in context["sources"]),"enterprise verification missing")
+            require((bundle/"overview_en.html").is_file() and (bundle/"overview_es.html").is_file(),"enterprise report locales missing")
+            for line in (bundle/"SHA256SUMS").read_text(encoding="utf-8").splitlines():
+                checksum,name=line.split("  ",1)
+                require(sha(bundle/name)==checksum,"enterprise derivative digest mismatch")
+            require(not list(bundle.rglob("*.sqlite")),"raw case db disclosed")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True)
     return results
 
 def main():

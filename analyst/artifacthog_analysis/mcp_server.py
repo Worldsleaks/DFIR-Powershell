@@ -10,6 +10,8 @@ from pathlib import Path
 from .evidence import Evidence, HEX, is_link
 from .timeline import build_timeline, timestamp
 from . import __version__
+from .detections import analyze
+from .ai_export import artifact_id
 
 ID = re.compile(r"[0-9a-f]{24}\Z")
 EVENT_ID = re.compile(r"e[0-9]{6}\Z")
@@ -89,6 +91,38 @@ class CaseCatalog:
                 "limitation":"Collection outcomes are not evidence of absence of compromise."}
         return self._query(case_id,summary)
 
+    def get_collection_coverage(self,case_id,limit=50,offset=0):
+        if type(limit) is not int or not 1<=limit<=100 or type(offset) is not int or not 0<=offset<=100000:
+            raise ValueError("invalid coverage paging")
+        def coverage(e):
+            rows=[]
+            for row in sorted(e.status,key=lambda r:r["Artifact"])[offset:offset+limit]:
+                name=row["Artifact"].replace("\\","/")
+                sealed=e.manifest.get(name)
+                state=row.get("Status")
+                rows.append({"artifact_id":artifact_id(name,sealed[1]) if sealed else None,
+                             "label":name if name in FIXED_ARTIFACTS else "other_artifact",
+                             "sha256":sealed[1] if sealed else None,"bytes":sealed[0] if sealed else None,
+                             "outcome":state if state in KNOWN_OUTCOMES else "Other",
+                             "started_utc":timestamp(row.get("StartedUtc")),"ended_utc":timestamp(row.get("EndedUtc"))})
+            return {"rows":rows,"total":len(e.status),"next_offset":offset+limit if len(e.status)>offset+limit else None,
+                    "external_digest_compared":bool(e.info.get("digest_compared")),"evidence_sha256":e.info["input_sha256"],
+                    "limitation":"Names, source paths and error messages are redacted; skipped and missing sources are not negative evidence."}
+        return self._query(case_id,coverage)
+
+    def get_findings(self,case_id,limit=50,offset=0):
+        if type(limit) is not int or not 1<=limit<=100 or type(offset) is not int or not 0<=offset<=20000:
+            raise ValueError("invalid findings paging")
+        def findings(e):
+            t=build_timeline(e);d=analyze(e,t);rows=[]
+            for f in d["findings"][offset:offset+limit]:
+                rows.append({"finding_id":f["finding_id"],"rule_id":f["rule_id"],"severity":f["severity"],"confidence":"candidate",
+                             "references":[{"artifact_id":artifact_id(r["artifact"],r["sha256"]),"sha256":r["sha256"],"record":r["record"]} for r in f["references"][:20]]})
+            return {"findings":rows,"total":len(d["findings"]),"next_offset":offset+limit if len(d["findings"])>offset+limit else None,
+                    "limited":d["limited"] or t["analysis_limited"] or t["collection_limited"],"evidence_sha256":t["evidence_sha256"],
+                    "limitation":"Candidate rules, not verdicts; source paths and finding details stay local."}
+        return self._query(case_id,findings)
+
     @staticmethod
     def _event(ev):
         src=ev["source"]
@@ -154,6 +188,14 @@ def build_server(catalog):
     def get_evidence_reference(case_id: str,event_id: str) -> dict:
         """Return verified source hash, record number and tentative PID links."""
         return catalog.get_evidence_reference(case_id,event_id)
+    @server.tool(annotations=annotation)
+    def get_collection_coverage(case_id: str,limit: int=50,offset: int=0) -> dict:
+        """Return paginated sealed source IDs and explicit collection outcomes, without arbitrary names."""
+        return catalog.get_collection_coverage(case_id,limit,offset)
+    @server.tool(annotations=annotation)
+    def get_findings(case_id: str,limit: int=50,offset: int=0) -> dict:
+        """Return bounded candidate rule IDs and verified provenance without raw finding details."""
+        return catalog.get_findings(case_id,limit,offset)
     return server
 
 def main(argv=None):

@@ -6,8 +6,8 @@
   "required": ["schema", "record_kind", "category"],
   "properties": {
     "schema": {"const": "artifacthog.ai_ready/1"},
-    "record_kind": {"enum": ["chunk_context", "event", "inventory", "indicator_observation"]},
-    "category": {"enum": ["identity", "processes", "network", "authentication", "persistence", "execution", "software", "system", "indicators"]},
+    "record_kind": {"enum": ["chunk_context", "event", "inventory", "web_access", "indicator_observation"]},
+    "category": {"enum": ["identity", "processes", "network", "authentication", "persistence", "execution", "software", "system", "web", "indicators"]},
     "evidence": {
       "type": "object",
       "required": ["artifact_id", "name", "record", "sha256", "collection_status"],
@@ -25,6 +25,7 @@
   },
   "allOf": [
     {"if": {"properties": {"record_kind": {"const": "event"}}}, "then": {"required": ["event_id", "event_type", "timestamp_utc", "time_basis", "fields", "evidence"]}},
+    {"if": {"properties": {"record_kind": {"const": "web_access"}}}, "then": {"required": ["evidence", "fields", "time_basis"]}},
     {"if": {"properties": {"record_kind": {"const": "inventory"}}}, "then": {"required": ["evidence", "fields"]}},
     {"if": {"properties": {"record_kind": {"const": "indicator_observation"}}}, "then": {"required": ["evidence", "value", "maliciousness"]}},
     {"if": {"properties": {"record_kind": {"const": "chunk_context"}}}, "then": {"required": ["export_id", "platform", "manifest_sha256", "notice"]}}
