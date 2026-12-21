@@ -154,4 +154,8 @@ Stable [v3.33.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.33.0
 
 ## 3.34.0 — Advanced ChronoForge Integration
 
-Stable [v3.34.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.34.0) published after 22/22 validation/publication jobs passed. Acquisition-bound handoffs, source-time-only ChronoForge import, contextual record retention and exact verified citation round trip. [Operator guide](analyst/CHRONOFORGE_GUIDE.md). Next: 3.35 governance and 3.36 enterprise validation.
+Stable [v3.34.0](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.34.0) published after 22/22 validation/publication jobs passed. Acquisition-bound handoffs, source-time-only ChronoForge import, contextual record retention and exact verified citation round trip. [Operator guide](analyst/CHRONOFORGE_GUIDE.md).
+
+## 3.35.0 — Forensic Governance
+
+Source milestone: independent trust roster, signed custody checkpoints, two-party transfer, separate minimized AI share/private mapping and exact source citation review. [Operator guide](analyst/GOVERNANCE_GUIDE.md). Stable publication pending native validation and release gates.

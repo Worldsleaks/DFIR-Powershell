@@ -245,6 +245,34 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             cf_result=json.loads((cf_review/"citation-review.json").read_text())
             require(len(cf_result["citations"])==1 and cf_result["execution_authorized"] is False and cf_result["citations"][0]["reference"]["time_basis"]=="source","frozen citation review failed")
             require(not (cf_review/"INCOMPLETE").exists(),"citation review incomplete")
+            # Native governance: independently minimized share/map, exact
+            # citation return, signed operator history and negative anchor test.
+            gov_share=base/"gov-share";gov_private=base/"gov-private"
+            subprocess.run([str(desktop),"governance","share","--input",str(bundle),"--sha256",sha(bundle/"SHA256SUMS"),"--output",str(gov_share),"--private-output",str(gov_private)],check=True,timeout=120)
+            gov_context=json.loads((gov_share/"00_share_context.json").read_text())
+            require(gov_context["approved_for_disclosure"] is False and len(gov_context["acquisitions"])==2 and gov_context["counts"]["records"]>0,"governed share contract failed")
+            require(not (gov_share/"INCOMPLETE").exists() and not (gov_private/"INCOMPLETE").exists(),"governance output incomplete")
+            gov_row=json.loads(next(gov_share.glob("*.jsonl")).read_text().splitlines()[0])
+            require("evidence" not in gov_row and "artifact_sha256" not in gov_row,"private lineage leaked into share")
+            gov_request=base/"gov-request.json";gov_request.write_text(json.dumps({"schema":"artifacthog.governance.citations/1","citations":[gov_row["reference_id"]]}))
+            gov_review=base/"gov-review"
+            subprocess.run([str(desktop),"governance","resolve","--share",str(gov_share),"--share-sha256",sha(gov_share/"SHA256SUMS"),"--private",str(gov_private),"--private-sha256",sha(gov_private/"SHA256SUMS"),"--source",str(bundle),"--source-sha256",sha(bundle/"SHA256SUMS"),"--request",str(gov_request),"--output",str(gov_review)],check=True,timeout=120)
+            gov_result=json.loads((gov_review/"citation-review.json").read_text())
+            require(gov_result["claim_validated"] is False and gov_result["citations"][0]["reference"]["artifact_sha256"],"GOV source binding failed")
+            from test_governance_335 import test_roster
+            trust,keys=test_roster(base)
+            ledger=None;subject=sha(gov_share/"SHA256SUMS")
+            for i,(actor,action) in enumerate((("custodian-a","register"),("custodian-a","verify"),("reviewer","approve_share")),1):
+                dest=base/f"governance-ledger-{i}.json"
+                args=[str(desktop),"governance","append","--trust",str(trust),"--trust-sha256",sha(trust),"--key",str(keys[actor]),"--actor",actor,"--action",action,"--kind","ai_share","--subject",subject,"--output",str(dest)]
+                if ledger:args+=["--previous",str(ledger),"--previous-sha256",sha(ledger)]
+                subprocess.run(args,check=True,timeout=60);ledger=dest
+            command=[str(desktop),"governance","verify","--ledger",str(ledger),"--sha256",sha(ledger),"--trust",str(trust),"--trust-sha256",sha(trust)]
+            verified=json.loads(subprocess.check_output(command,timeout=60))
+            require(verified["valid"] and verified["entries"]==3 and verified["subjects"][subject]["share_decision"]["action"]=="approve_share","frozen signed ledger failed")
+            command[command.index("--sha256")+1]="0"*64
+            require(subprocess.run(command,timeout=60).returncode==1,"wrong custody anchor accepted")
+
 
             packet=base/"ai-review"
             proc=subprocess.run([str(desktop),"ai-review","prepare","--input",str(bridge),"--sha256",sha(bridge/"SHA256SUMS"),"--output",str(packet)],timeout=120)
@@ -272,7 +300,7 @@ def campaign(verifier, desktop=None, evtx_fixture=None):
             require(subprocess.run(cmd,timeout=60).returncode==1,"invented citation was accepted")
             require(sha(desktop)==binary_sha, "desktop binary changed during validation")
             passed("standalone native GUI: verified import, event search, bilingual report and checksum verification",
-                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, adaptive_ir_checked=True, multihost_checked=True, chronoforge_advanced_checked=True, lnk_header_checked=True)
+                   frozen_evtx_checked=bool(evtx_fixture), binary_sha256=binary_sha, linux_replay_checked=True, artifact_catalog_checked=True, ai_export_checked=True, enterprise_bundle_checked=True, native_windows_checked=True, chronoforge_bridge_checked=True, ai_review_checked=True, registry_corpus_checked=True, additional_corroboration_checked=True, evidence_quality_checked=True, adaptive_ir_checked=True, multihost_checked=True, chronoforge_advanced_checked=True, governance_checked=True, lnk_header_checked=True)
     return results
 
 def main():

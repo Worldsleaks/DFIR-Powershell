@@ -1,4 +1,6 @@
-# ArtifactHog Analyst — 3.34.0
+# ArtifactHog Analyst — 3.35.0
+
+[Forensic Governance operator guide](GOVERNANCE_GUIDE.md) — signed custody checkpoints, minimization policies and private citation review.
 
 [Advanced ChronoForge integration](CHRONOFORGE_GUIDE.md) — clock-safe handoffs and exact citation round trip.
 

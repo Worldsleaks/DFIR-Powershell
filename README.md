@@ -17,6 +17,8 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
+**3.35.0 — Forensic Governance.** Signed custody checkpoints, independent role-bound trust, two-party transfer, restricted minimized AI share with separate private provenance and exact source citation resolution. [Governance operator guide](analyst/GOVERNANCE_GUIDE.md). Stable publication requires native CI and release gates.
+
 **3.34.0 stable — Advanced ChronoForge Integration.** verified acquisition and chunk lineage, occurrence-only ChronoForge import, standalone contextual records, and exact citation round trip. [ChronoForge operator guide](analyst/CHRONOFORGE_GUIDE.md). All 22 validation and publication jobs passed, with 21 uploaded assets.
 
 **3.33.0 — previous stable — Multi-Host Forensic Investigation.** Verified enterprise bundle lineage, per-acquisition adaptive review, clock-separated event references and conservative peer IP/content-hash candidates. All 22 release validation and publication jobs passed, with 21 uploaded assets. [Multi-host guide](analyst/MULTIHOST_GUIDE.md).
@@ -240,7 +242,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.34.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.35.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst
@@ -248,6 +250,7 @@ python -m artifacthog_analysis.timeline /evidence/case.zip --verifier /trusted/a
 python -m artifacthog_analysis.report /evidence/case.zip --verifier /trusted/artifacthog-verify --sha256 EXPECTED_SHA256 --output /analysis/report-001
 ```
 
+- **Governance:** signed custody attestations and restricted AI disclosure candidates with independent inventories; [operator guide](analyst/GOVERNANCE_GUIDE.md).
 - **ChronoForge:** sealed, clock-safe handoff and original evidence citation review; see the [advanced integration guide](analyst/CHRONOFORGE_GUIDE.md).
 - **Timeline:** UTC normalization, original or observed timestamp basis, artifact SHA-256 and source record; candidate PID parent/connection links with temporal conflict rejection, and explicit parser coverage.
 - **Reports:** offline individual-acquisition HTML/JSON/CSV and case-level executive/technical reports with final SHA-256 inventory; new output directories only.

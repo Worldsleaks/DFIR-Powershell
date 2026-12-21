@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.35.0 — Forensic Governance
+
+- Signed role-bound Ed25519 custody checkpoints with independent trust and digest anchors, two-party handoff/cancellation and analyst/AI review attestations.
+- Minimal and technical restricted AI disclosure candidates with re-keyed tokens, typed projection, category classifications, separate sealed private maps and exact source citation resolution. No automated disclosure.
+- Desktop workflows, frozen CLI and release campaign gate. [Operator guide](analyst/GOVERNANCE_GUIDE.md).
+
 ## 3.34.0 — Advanced ChronoForge Integration
 
 - Verified acquisition, catalog, clock and source lineage; deterministic occurrence-only handoff with independent contextual records and gap/coverage metadata.
