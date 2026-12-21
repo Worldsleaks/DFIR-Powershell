@@ -18,12 +18,16 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 The suite release-candidate pipeline prepares permanent downloadable packages after all collector and verifier validations, with SHA-256 checksums, a scoped CycloneDX SBOM and GitHub build provenance. See [release instructions](RELEASING.md) and [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases) for published candidates; CI packages remain available independently. A passing build is not enterprise certification.
 
+## Acquisition profiles
+
+Both collectors provide [Quick, Standard and Deep profiles](profiles/README.md) with explicit limits and cooperative cancellation. Windows byte targets are soft, unlike Linux streaming limits.
+
 ## Choose a collector
 
 | | Windows | Linux |
 |---|---|---|
 | **Collector** | [ArtifactHog.ps1](windows/ArtifactHog.ps1) | [ArtifactHog Linux](linux/) |
-| **Current version** | `2.0.0-rc.3` | `2.1.0-rc.2` |
+| **Current version** | `2.4.0-rc.1` | `2.4.0-rc.1` |
 | **Runtime** | Windows PowerShell 5.1 / PowerShell 7.x | Static Go ELF; no runtime installation |
 | **Distribution** | [Windows script and checksum](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-windows.yml) | [Linux binaries and checksums](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-linux.yml) |
 | **Documentation** | [Windows guide](windows/README.md) | [Linux guide](linux/README.md) |

@@ -1,6 +1,6 @@
 # ArtifactHog Linux — live-triage collector
 
-Version: **2.1.0-rc.2** (release candidate)
+Version: **2.4.0-rc.1** (release candidate)
 
 ArtifactHog Linux is a standalone, locally executed ELF collector for authorized enterprise Linux incident response. It uses Go's standard library and static builds (CGO disabled); no Go runtime, Python, Bash, package installation or agent is needed on the target. Optional native commands provide richer evidence when present.
 
@@ -133,3 +133,5 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o artifacthog-linux-am
 Unit tests use synthetic files for status, size caps, secure permissions, overwrite rejection, log tails, exclusion of password fields, symlink/FIFO refusal, manifests, hidden files, ZIP hashes and tampering. CI runs additional container smoke tests without collecting the CI host or uploading the test evidence. For production, validate actual acquisition in representative approved Linux VMs, including restricted accounts, systemd, auditd, container and filesystem configurations. The initial release is not a forensic imaging or validation certification.
 
 On a compromised endpoint the kernel, system tools, logs and metadata may be misleading. Use an externally verified copy of ArtifactHog and approved offline forensic tools for corroboration; do not treat a successful exit as proof of absence of compromise.
+
+See [acquisition profiles and resource controls](../profiles/README.md).

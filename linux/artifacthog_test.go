@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -115,4 +116,17 @@ func TestUnexpectedEvidencePreventsPublication(t *testing.T){
 	mustWrite(t,filepath.Join(root,"unexpected.txt"),"new")
 	if _,err:=createVerifiedArchive(root,rows);err==nil{t.Fatal("unmanifested file accepted")}
 	if _,err:=os.Stat(root+".zip");!os.IsNotExist(err){t.Fatal("unverified archive published")}
+}
+
+func TestProfilesAndCancellation(t *testing.T) {
+	q,_,err:=parseArgs([]string{"--profile","quick"},io.Discard)
+	if err!=nil||!q.SkipLogs||q.MaxTotal!=64*mib||q.CommandLines {t.Fatalf("%+v %v",q,err)}
+	d,_,err:=parseArgs([]string{"--profile","deep","--max-total-mib","12"},io.Discard)
+	if err!=nil||d.MaxTotal!=12*mib||d.LogHours!=168||d.CommandLines {t.Fatalf("%+v %v",d,err)}
+	if _,_,err:=parseArgs([]string{"--profile","bad"},io.Discard);err==nil{t.Fatal("invalid profile")}
+	ctx,cancel:=context.WithCancel(context.Background());cancel()
+	var log bytes.Buffer
+	c:=collector{root:t.TempDir(),cfg:q,log:&log,ctx:ctx}
+	c.capture("never.txt","fixture",func(w io.Writer)(string,error){t.Fatal("collector ran after cancellation");return "",nil})
+	if len(c.results)!=1||c.results[0].Status!="Partial"{t.Fatal(c.results)}
 }

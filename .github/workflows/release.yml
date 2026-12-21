@@ -11,7 +11,7 @@ on:
       tag:
         description: 'Release candidate tag (vX.Y.Z-rc.N)'
         required: true
-        default: 'v2.2.0-rc.2'
+        default: 'v2.4.0-rc.1'
         type: string
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      TAG: ${{ inputs.tag || 'v2.2.0-rc.2' }}
+      TAG: ${{ inputs.tag || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,13 +48,14 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, pathlib, re
-          tag = os.environ["TAG"]
+          suite = pathlib.Path("VERSION").read_text().strip()
+          tag = os.environ.get("TAG") or "v" + suite
           if not re.fullmatch(r"v\d+\.\d+\.\d+-rc\.\d+", tag):
               raise SystemExit("Only release candidate tags are permitted")
-          source = pathlib.Path("verify/main.go").read_text()
-          match = re.search(r'\bversion\s*=\s*"([^"]+)"', source)
-          if not match or "v" + match[1] != tag:
-              raise SystemExit("Tag must match the verifier/suite version")
+          if "v" + suite != tag:
+              raise SystemExit("Tag must match VERSION")
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              f.write('TAG='+tag+'\n')
           PY
       - name: Assemble verified downloads and SBOM
         run: |
