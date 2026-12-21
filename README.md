@@ -17,9 +17,9 @@ Windows and Linux are first-class, independently maintained collectors. Select t
 
 ## Releases
 
-**3.23.0 — Deep Forensics and evidence-bound AI review (integrated 3.19.1–3.23.0).** Limited extracted Windows Prefetch/MFT/USN decoding, authorized Prefetch acquisition, deeper Linux process/audit/web metadata, ChronoForge handoff and exact AI citation validation. [Deep Forensics operator guide](analyst/DEEP_FORENSICS_GUIDE.md). Stable downloads change after release gates pass.
+**3.23.0 stable — Deep Forensics and evidence-bound AI review (integrated 3.19.1–3.23.0).** All 22 release validation and publication jobs passed, including the pinned ChronoForge import test and native frozen Windows/Linux campaigns. Limited extracted Windows Prefetch/MFT/USN decoding, opt-in Prefetch acquisition, deeper Linux process/audit/web metadata, verified ChronoForge handoff and exact AI citation validation. [Deep Forensics operator guide](analyst/DEEP_FORENSICS_GUIDE.md). Native registry/ESE and production environment validation remain separate.
 
-**3.19.0 stable — Enterprise Incident Response.** All 22 release validation and publication jobs passed, including both native frozen multi-host AI bundle campaigns, Linux smoke tests across six distribution families and package verification. Incident-specific profiles, bounded filesystem metadata, a verified multihost AI bundle, offline SIEM query plans and expanded read-only MCP. [Enterprise operator guide](analyst/ENTERPRISE_GUIDE.md). Production endpoint and tenant validation remain separate.
+**3.19.0 — Enterprise Incident Response (previous release).** All 22 release validation and publication jobs passed, including both native frozen multi-host AI bundle campaigns, Linux smoke tests across six distribution families and package verification. Incident-specific profiles, bounded filesystem metadata, a verified multihost AI bundle, offline SIEM query plans and expanded read-only MCP. [Enterprise operator guide](analyst/ENTERPRISE_GUIDE.md). Production endpoint and tenant validation remain separate.
 
 **3.18.0 — forensic reliability, expanded collection and AI-ready evidence (previous release).** All 22 release validation and publication jobs passed. The native campaigns include the frozen AI export, synthetic privacy checks and derivative checksums. Enterprise endpoint and tenant validation remain separate.
 
@@ -36,20 +36,20 @@ or other approved AI workflows. No automatic transfer or external AI dependency.
 [![Stable release](https://img.shields.io/github/v/release/Worldsleaks/ArtifactHog)](https://github.com/Worldsleaks/ArtifactHog/releases/latest)
 [![Native desktop CI](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml/badge.svg)](https://github.com/Worldsleaks/ArtifactHog/actions/workflows/validate-desktop.yml)
 
-**[3.19.0 stable](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.19.0)** separates endpoint collection, headless AI-ready export and optional desktop investigation. The release completed all 22 validation and publication jobs. See [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest). Stable suite status is not enterprise certification. Collector and verifier component versions remain independently tracked.
+**[3.23.0 stable](https://github.com/Worldsleaks/ArtifactHog/releases/tag/v3.23.0)** separates endpoint collection, headless AI-ready export and optional desktop investigation. The release completed all 22 validation and publication jobs. See [GitHub Releases](https://github.com/Worldsleaks/ArtifactHog/releases/latest). Stable suite status is not enterprise certification. Collector and verifier component versions remain independently tracked.
 
 | Standalone desktop download | Requirements |
 |---|---|
-| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.19.0/artifacthog-desktop-windows-amd64.exe) | Graphical session for UI; headless AI export supported; separate trusted Verify executable |
-| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.19.0/artifacthog-desktop-linux-amd64) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
+| [Windows x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.23.0/artifacthog-desktop-windows-amd64.exe) | Graphical session for UI; headless AI export supported; separate trusted Verify executable |
+| [Linux x64 desktop](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.23.0/artifacthog-desktop-linux-amd64) | Ubuntu 22.04 build baseline (glibc >= 2.35), graphical session, separate trusted Verify executable |
 
-No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md), [Windows validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.19.0/validation-windows-amd64.json) and [Linux validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.19.0/validation-linux-amd64.json).
+No installed Python/Tk required for standalone desktop builds. On Linux, set executable permissions after verification. See [release instructions](RELEASING.md), [forensic validation campaign](analyst/VALIDATION.md), [Windows validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.23.0/validation-windows-amd64.json) and [Linux validation record](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.23.0/validation-linux-amd64.json).
 
 ## Choose your workflow
 
 | Collection only (endpoint) | Optional Analyst desktop (workstation) |
 |---|---|
-| [Windows collector (PowerShell 5.1/7)](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.19.0/ArtifactHog.ps1); [Linux x64 collector](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.19.0/artifacthog-linux-amd64), additional CPU architectures in Releases | Windows x64 or Linux x64 standalone graphical application |
+| [Windows collector (PowerShell 5.1/7)](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.23.0/ArtifactHog.ps1); [Linux x64 collector](https://github.com/Worldsleaks/ArtifactHog/releases/download/v3.23.0/artifacthog-linux-amd64), additional CPU architectures in Releases | Windows x64 or Linux x64 standalone graphical application |
 | No desktop, Python, sign-in or network service required | Open one verified extraction, or build a local multi-host investigation |
 | `-ArtifactsOnly` / `--artifacts-only` produces a sealed individual-file directory without ZIP | Artifact browser, per-file review copy + provenance, findings, timeline, correlation, bilingual reports |
 | SHA-256 catalog, acquisition outcomes, JSON/JSONL/CSV/text and native formats | Separate trusted Verify executable required for verified imports |
@@ -230,7 +230,7 @@ The [Linux guide](linux/README.md) covers distribution support, container scope,
 
 ## Analyze verified evidence
 
-The [ArtifactHog Analyst](analyst/README.md) module (3.19.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
+The [ArtifactHog Analyst](analyst/README.md) module (3.23.0) runs on Python 3.11+ on the analyst workstation, independently of collection. Provide the trusted compiled Verify executable and ideally the externally recorded evidence SHA-256.
 
 ```bash
 cd analyst
