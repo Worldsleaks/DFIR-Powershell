@@ -88,6 +88,6 @@ Candidates are not disk/memory images, completeness guarantees, exhaustive detec
 - [x] Recent essential logs in Quick; expanded Linux/Windows collection.
 - [x] Structured journal, bounded rotations, CPU tick observations, audit serials.
 - [x] Local AI-ready JSONL derivatives, coverage, provenance, pseudonyms, bilingual guidance.
-- [ ] Native CI / release gates for the new source.
+- [x] Native CI / release gates: v3.18.0 published after 22 successful validation/publication jobs.
 - [ ] 3.19 enterprise VM validation, deeper filesystem/Prefetch/Amcache/SRUM parsing,
   specialized incident profiles and cross-host correlation.
