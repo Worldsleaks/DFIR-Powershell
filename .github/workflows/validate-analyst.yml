@@ -16,7 +16,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5, Node.js 24
         with:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6, Node.js 24
@@ -56,7 +56,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Check out pinned public ChronoForge interoperability target
         if: runner.os == 'Linux'
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Worldsleaks/chronoforge
           ref: 56dc4aa1dee3b58deffd9c6145cd33f9bea0840e
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, Node.js 24
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5, Node.js 24
         with:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6, Node.js 24
